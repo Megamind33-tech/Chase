@@ -12,12 +12,12 @@ call -X POST "$CP/api/integrations/propellerads/import-csv" --data-binary "date,
 $D1,10000,100,10
 $D2,4000,40,4
 $D3,8000,80,8" >/dev/null
-# First-party: D1 matches, D2 shows 10000 ad requests (provider only credited 4000 = leak), D4 has traffic but no provider report
+# First-party: use publisher-measured impressions, not ad requests. D1 matches, D2 has a 60% discrepancy, D4 has activity but no provider report.
 D4=$(date -u -d '-4 day' +%F)
-FP=$(call -X POST "$CP/api/firstparty/propellerads/import-csv" --data-binary "date,sessions,ad_requests,clicks
-$D1,9500,10200,105
-$D2,9000,10000,95
-$D4,5000,5200,50")
+FP=$(call -X POST "$CP/api/firstparty/propellerads/import-csv" --data-binary "date,sessions,ad_requests,impressions,clicks
+$D1,9500,10200,10000,105
+$D2,9000,10000,10000,95
+$D4,5000,5200,5200,50")
 chk "first-party CSV imported (3 rows)" "JSON.parse('$FP').imported===3" "$FP"
 R=$(call "$CP/api/reconciliation?network=propellerads&days=10")
 echo "$R" | node -e 'const r=JSON.parse(require("fs").readFileSync(0));console.log("  rows:",r.rows.map(x=>x.date+" "+x.status+" impDelta="+x.impDelta).join(" | "))'
