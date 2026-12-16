@@ -101,6 +101,9 @@ try {
   await fetch(`${CP}/__scheduled?cron=*/5+*+*+*+*`); await sleep(5000);
   const hist = await api('/api/smartlinks/history');
   ok('cron tick queued and executed a check for the never-checked link', hist.length > before && hist.some(h => h.provider === 'Scheduled'), { before, after: hist.length });
+  const scheduledProbes = await api('/api/smartlinks/probes');
+  const regionalScheduled = scheduledProbes.filter(p => [id.rot, id.meta, id.js].includes(p.link_id));
+  ok('scheduled browser probes fan out to each active region', [id.rot, id.meta, id.js].every(linkId => ['jnb', 'lhr'].every(region => regionalScheduled.some(p => p.link_id === linkId && p.requested_region === region))), regionalScheduled);
 
   // 7. provider reporting integration + genuine discrepancy
   const dates = [...Array(8)].map((_, i) => new Date(Date.now() - (8 - i) * 864e5).toISOString().slice(0, 10));
