@@ -4,6 +4,7 @@ on:
     paths:
       - "adtest-engine/browser-probe/**"
       - "adtest-engine/control-plane/**"
+      - "adtest-engine/runner/**"
       - ".github/workflows/autonomous-integration.yml"
   push:
     branches:
@@ -30,6 +31,19 @@ jobs:
       - run: node --check probe.mjs
       - run: node --check autonomous/agent.mjs
       - run: node --check autonomous/scope.mjs
+  legacy-runner:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adtest-engine/runner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check runner.mjs
+      - run: node --check scripts/http-visit.js
+      - run: node --check scripts/browser-visit.js
   control-plane:
     runs-on: ubuntu-latest
     defaults:
