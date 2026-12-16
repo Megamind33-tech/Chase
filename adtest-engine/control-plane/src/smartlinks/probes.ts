@@ -69,6 +69,7 @@ export async function probeAdminApi(req: Request, env: any, p: string): Promise<
         .bind(m[1], now()).first<{ id: number }>();
       if (row) ids.push(row.id);
     }
+    await env.DB.prepare('UPDATE smartlinks SET last_probe_at=? WHERE id=?').bind(now(), m[1]).run();
     return json({ probe_id: ids[0] ?? null, probe_ids: ids, regions: regions.length ? regions : ['any online browser-probe runner'], status: 'queued' });
   }
   if (p === '/api/smartlinks/probes') return json((await env.DB.prepare(`SELECT p.*, s.provider, s.url FROM smartlink_probes p JOIN smartlinks s ON s.id=p.link_id ORDER BY p.id DESC LIMIT 200`).all()).results);
