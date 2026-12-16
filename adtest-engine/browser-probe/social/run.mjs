@@ -114,7 +114,9 @@ function summarise(rs) {
       avg_latency_ms: avg(a), attribution_preserved_pct: pct(a, r => r.attribution_ok),
       session_continuity_pct: second.length ? pct(second, r => r.session_cookie_at_start) : null,
       browser_errors: a.reduce((s, r) => s + r.browser_errors.length, 0), blocked_ad_requests: a.reduce((s, r) => s + r.blocked_ad_requests.length, 0),
-      profile_application_success_pct: pct(a.filter(r => r.profile_application?.applied), r => Object.values(r.profile_application.checks).every(Boolean)),\n      unique_profile_count: new Set(a.map(r => r.fingerprint_profile_id).filter(Boolean)).size,\n      webgl: a[0].capabilities?.webgl?.available ?? null, canvas: a[0].capabilities?.canvas?.available ?? null, audio: a[0].capabilities?.audio?.available ?? null,
+      profile_application_success_pct: pct(a.filter(r => r.profile_application?.applied), r => Object.values(r.profile_application.checks).every(Boolean)),
+      unique_profile_count: new Set(a.map(r => r.fingerprint_profile_id).filter(Boolean)).size,
+      webgl: a[0].capabilities?.webgl?.available ?? null, canvas: a[0].capabilities?.canvas?.available ?? null, audio: a[0].capabilities?.audio?.available ?? null,
       measured_locale: a[0].capabilities?.locale ?? null, measured_timezone: a[0].capabilities?.timezone ?? null, labelled_automation_pct: pct(a, r => r.webdriver_visible === true) };
   });
   return { labelled: 'SIMULATED JOURNEYS — controlled AdTest fixtures, not real platform traffic', generated_at: new Date().toISOString(), campaign: CAMPAIGN, experiment_settings: rs[0]?.experiment_settings ?? null, rows };
