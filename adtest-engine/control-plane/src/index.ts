@@ -17,6 +17,29 @@ const now = () => new Date().toISOString();
 const today = () => now().slice(0, 10);
 const uid = () => crypto.randomUUID();
 
+// Domain ownership proof is deliberately not required for test campaigns.
+// Still reject obvious private/reserved destinations to prevent runner SSRF.
+function publicTestUrl(raw: string): URL | null {
+  try {
+    const u = new URL(raw);
+    if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password) return null;
+    const h = u.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
+    if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') ||
+        h.endsWith('.internal') || h.endsWith('.test') || h.endsWith('.invalid') || h.endsWith('.example')) return null;
+    if (h.includes(':')) return null; // reject IPv6 literals for external runner jobs
+    const p = h.split('.');
+    if (p.length === 4 && p.every(x => /^\\d{1,3}$/.test(x) && +x <= 255)) {
+      const [a,b,c,d] = p.map(Number);
+      if (a === 0 || a === 10 || a === 127 || a >= 224 ||
+          (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+          (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)))) ||
+          (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+          (a === 203 && b === 0 && c === 113)) return null;
+    }
+    return u;
+  } catch { return null; }
+}
+
 // ---------- auth (HMAC-signed session cookie; runner bearer token) ----------
 async function hmac(secret: string, msg: string) {
   const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -189,11 +212,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       const run = await env.DB.prepare('SELECT r.id, r.ingest_key, c.* FROM runs r JOIN campaigns c ON c.id=r.campaign_id WHERE r.id=?').bind(runId).first<any>();
       const s = await settings(env);
       await env.DB.prepare(`UPDATE runs SET status='leased', runner_id=?, started_at=? WHERE id=?`).bind(body.runnerId, now(), runId).run();
-      const host = new URL(run.target_url).host;
-      const auth = await env.DB.prepare('SELECT verify_token FROM authorized_targets WHERE host=?').bind(host).first<any>();
       return json({ job: { runId, mode: run.mode, target_url: run.target_url, vus: Math.min(run.vus, +s.max_vus), worker_concurrency: +(s.worker_concurrency) || 50,
         duration_s: run.duration_s, visits_target: Math.min(run.visits_target, +s.max_visits_per_run),
-        profile: JSON.parse(run.profile), ingest_key: run.ingest_key, verify_token: auth?.verify_token ?? null,
+        profile: JSON.parse(run.profile), ingest_key: run.ingest_key,
         collector: `${url.origin}/e/event` } });
     }
     if (p === '/api/runner/heartbeat') {
@@ -235,15 +256,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const scope = input.scope ?? {}, journey = input.journey ?? {};
     const origins = Array.isArray(scope.allowed_origins) ? scope.allowed_origins : [];
     const limits = scope.limits ?? {};
-    if (scope.authorised !== true || !scope.authorization_ref || !scope.expires_at || !Number.isFinite(Date.parse(scope.expires_at)) || Date.parse(scope.expires_at) <= Date.now()) return json({ error: 'valid written authorisation reference and future expiry are required' }, 400);
+    if (scope.authorised !== true || !scope.expires_at || !Number.isFinite(Date.parse(scope.expires_at)) || Date.parse(scope.expires_at) <= Date.now()) return json({ error: 'operator permission acknowledgement and future expiry are required' }, 400);
     if (!origins.length || origins.length > 20 || new Set(origins).size !== origins.length) return json({ error: 'allowed_origins must contain 1..20 unique exact origins' }, 400);
     for (const raw of origins) {
       let u: URL;
       try { u = new URL(raw); } catch { return json({ error: `invalid origin: ${raw}` }, 400); }
       if (!['https:','http:'].includes(u.protocol) || u.origin !== raw.replace(/\/$/, '') || u.username || u.password ||
           (u.protocol === 'http:' && !['localhost','127.0.0.1','::1'].includes(u.hostname))) return json({ error: `origin must be an exact HTTPS origin (HTTP only localhost): ${raw}` }, 400);
-      const target = await env.DB.prepare('SELECT verified_at FROM authorized_targets WHERE host=?').bind(u.host).first<any>();
-      if (!target?.verified_at) return json({ error: `origin is not verified in Chase authorised targets: ${u.host}` }, 400);
+      if (!publicTestUrl(raw)) return json({ error: `origin must be a public hostname; private, local and reserved targets are blocked: ${u.host}` }, 400);
     }
     if (!Number.isInteger(limits.max_steps) || limits.max_steps < 1 || limits.max_steps > 200 ||
         !Number.isInteger(limits.max_runtime_seconds) || limits.max_runtime_seconds < 1 || limits.max_runtime_seconds > 3600 ||
@@ -296,9 +316,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/campaigns' && M === 'GET') return json((await env.DB.prepare('SELECT * FROM campaigns ORDER BY created_at DESC').all()).results);
   if (p === '/api/campaigns' && M === 'POST') {
     const c = await req.json<any>(); const id = uid();
-    const u = new URL(c.target_url); if (!/^https?:$/.test(u.protocol)) return json({ error: 'bad url' }, 400);
-    const t = await env.DB.prepare('SELECT host FROM authorized_targets WHERE host=?').bind(u.host).first();
-    if (!t) return json({ error: `host ${u.host} is not an authorised target` }, 400);
+    const u = publicTestUrl(String(c.target_url ?? '')); if (!u) return json({ error: 'target must be a public HTTP(S) URL; private, local and reserved targets are blocked' }, 400);
     await env.DB.prepare(`INSERT INTO campaigns (id,name,target_url,mode,vus,duration_s,visits_target,daily_visit_cap,interval_minutes,profile,enabled,created_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,1,?)`).bind(id, c.name, c.target_url, c.mode, +c.vus, +c.duration_s, +c.visits_target, +(c.daily_visit_cap ?? 10000),
       c.interval_minutes ? +c.interval_minutes : null, JSON.stringify(c.profile ?? {}), now()).run();
