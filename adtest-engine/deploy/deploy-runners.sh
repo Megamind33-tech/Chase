@@ -3,7 +3,7 @@
 # One app per region per kind, so each runner reports its real region as the measured location.
 #
 #   CONTROL_PLANE_URL=https://<worker> RUNNER_TOKEN=<token> \
-#     REGIONS="iad lhr fra sin" KINDS="k6 probe" ./deploy/deploy-runners.sh
+#     REGIONS="sjc iad lhr fra sin nrt" KINDS="k6 probe" ./deploy/deploy-runners.sh
 #
 # Requires: flyctl, authenticated (`fly auth login`). Run from the adtest-engine/ directory.
 set -euo pipefail
