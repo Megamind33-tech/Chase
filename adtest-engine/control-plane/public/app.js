@@ -166,7 +166,7 @@ SL['Checker Comparison'] = async () => {
   const rows = await api('/smartlinks/checker-results');
   return `<div class="card"><h3>Independent link-checker comparison</h3>
     <p class="muted">Siemens is an independent cached HTTP-health signal. Chase's native result remains the source of redirect-hop history. A disagreement is evidence to investigate, not an automatic override.</p>
-    ${table(rows, [['Checked', 0, x => t16(x.checked_at)], ['Provider', 'provider'], ['URL', 0, x => `<span class="mono">${esc(x.url)}</span>`], ['Chase', 'native_outcome'], ['Siemens', 0, x => `<b>${esc(x.status)}</b>`], ['HTTP', 'http_status'], ['Error', 'error'], ['Service', 0, x => esc(new URL(x.service_url).host)]])}
+    ${table(rows, [['Checked', 0, x => t16(x.checked_at)], ['Provider', 'provider'], ['URL', 0, x => `<span class="mono">${esc(x.url)}</span>`], ['Chase', 'native_outcome'], ['Siemens', 0, x => `<b>${esc(x.status)}</b>`], ['HTTP', 'http_status'], ['Error', 'error'], ['Service', 0, x => esc(x.service_url)]])}
     ${rows.length ? '' : '<p class="muted">No Siemens results yet. Configure SIEMENS_LINK_CHECKER_URL and run a Smartlink check.</p>'}
   </div>`;
 };
