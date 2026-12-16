@@ -1,0 +1,21 @@
+# Campaign runner (k6 + Chromium) on a Contabo VPS. Leases /api/runner/lease jobs — this is
+# what actually executes "Test campaigns" (http and browser mode), separate from the
+# browser-probe container (which only handles smartlink checks and autonomous-agent journeys).
+# Build context is the adtest-engine/ directory (k6 is a submodule checked out there).
+# Run from this directory:  docker compose --env-file ../contabo/.env up -d --build
+services:
+  runner:
+    build:
+      context: ../..                      # adtest-engine/ (needs upstream/k6 submodule + runner/)
+      dockerfile: runner/Dockerfile
+    image: adtest-runner:local
+    restart: unless-stopped
+    env_file: ../contabo/.env              # reuses CONTROL_PLANE_URL / RUNNER_TOKEN / RUNNER_REGION
+    environment:
+      RUNNER_REGION: ${RUNNER_REGION:?set RUNNER_REGION in deploy/contabo/.env}
+    shm_size: "1gb"
+    mem_limit: 3g
+    cpus: 2
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
