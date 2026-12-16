@@ -77,9 +77,9 @@ Add these repository Actions secrets:
 - `ADTEST_CONTROL_PLANE_URL`: deployed Cloudflare Worker URL.
 - `ADTEST_RUNNER_TOKEN`: same value as the Worker `RUNNER_TOKEN` secret.
 
-Then open **Actions → Deploy AdTest runner fleet → Run workflow**. Defaults deploy k6 and browser
+Then open **Actions → Deploy AdTest runner fleet → Run workflow** when the workflow is available on the repository's default branch. Defaults deploy k6 and browser
 probe runners in `jnb iad lhr fra sin`. Set `k6_mitmproxy=1` only when you want diagnostic HAR capture;
-leave it at `0` for normal performance runs.
+leave it at `0` for normal performance runs. To enable automatic deployment on changes merged to `main`, set the repository Actions variable `ADTEST_DEPLOY_RUNNERS=true`; otherwise the push-triggered deployment job is skipped. The local Fly command below remains available.
 
 The same deployment can be run locally with `flyctl` authenticated:
 
