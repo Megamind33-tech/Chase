@@ -1,65 +1,120 @@
 # Deployment
 
-Two parts: the Cloudflare control plane (Wrangler) and the runner fleet (Docker). Cloudflare
-cannot run the k6 Go binary or Chromium, so load generation and browser probes run on the runners.
+AdTest has a Cloudflare control plane and external runner fleet. Cloudflare hosts the API, dashboard,
+D1, R2, Queue, Durable Object and schedules. k6 and Chromium execute on runner containers.
 
-## 1. Control plane (Cloudflare)
+## 1. Cloudflare control plane
+
+From `adtest-engine/`:
+
 ```bash
-cd control-plane && npm i
-npx wrangler d1 create adtest                 # copy the database_id into wrangler.toml
+cd control-plane
+npm ci
+npx wrangler d1 create adtest                 # copy database_id into wrangler.toml
 npx wrangler r2 bucket create adtest-reports
 npx wrangler queues create adtest-jobs
-for s in ADMIN_PASSWORD SESSION_SECRET RUNNER_TOKEN CREDENTIALS_KEY; do npx wrangler secret put $s; done
-# optional:
-npx wrangler secret put SAFE_BROWSING_API_KEY
-npm run db:migrate        # applies migrations 0001–0004 to the remote D1
+for s in ADMIN_PASSWORD SESSION_SECRET RUNNER_TOKEN CREDENTIALS_KEY; do npx wrangler secret put "$s"; done
+npm run db:migrate                            # applies every numbered migration, including 0009 and 0010
 npm run deploy
 ```
-After `git clone`, fetch the pinned k6: `git submodule update --init adtest-engine/upstream/k6`.
 
-## 2. Runner fleet (Docker)
+Optional Siemens Link Checker connection:
+
+```bash
+npx wrangler secret put SIEMENS_LINK_CHECKER_URL
+npx wrangler secret put SIEMENS_LINK_CHECKER_TOKEN
+```
+
+The Siemens service must be privately deployed with authentication and public-only egress restrictions.
+See [SIEMENS-LINK-CHECKER.md](SIEMENS-LINK-CHECKER.md).
+
+## 2. Local runner fleet
+
+After cloning, initialize the pinned k6 source:
+
+```bash
+git submodule update --init --recursive upstream/k6
+```
+
 From `adtest-engine/`:
+
 ```bash
 export CONTROL_PLANE_URL=https://<your-worker-host>
 export RUNNER_TOKEN=<the RUNNER_TOKEN secret>
-export RUNNER_REGION=eu-west        # label for the browser-probe runner's location
+export RUNNER_REGION=local
 docker compose up --build
 ```
-Or build images individually:
-```bash
-docker build -f runner/Dockerfile          -t adtest-k6-runner .
-docker build -f browser-probe/Dockerfile   -t adtest-browser-probe browser-probe
-```
-For geographic comparison, run the browser-probe (and k6) runners in several regions, each with its
-own `RUNNER_REGION`. Each check records the region it ran from; no location is simulated.
 
-### Multi-region fleet (Fly.io)
-`deploy/deploy-runners.sh` deploys one Fly app per region × kind, passing each the right
-`RUNNER_REGION`. Edit the `REGIONS` and `KINDS` lists at the top of the script, then:
+The browser-probe container persists per-link Playwright profiles in the `probe-profiles` volume.
+It uses the generated compatibility profiles through documented Playwright context options. The
+browser's automation state remains visible and requests retain the AdTest automation label.
+
+### k6 mitmproxy diagnostics
+
+k6 traffic inspection is available in both HTTP and browser modes. It is deliberately opt-in because
+a proxy adds latency and reduces maximum throughput; do not enable it for benchmark-grade latency
+numbers unless proxy overhead is part of the test.
+
 ```bash
+ADTEST_K6_MITM=1 docker compose up --build
+```
+
+When enabled, the runner starts a local mitmproxy process, routes k6 target requests through it,
+writes a HAR and JSONL flow log, then uploads the HAR to R2. The run's Performance Analytics row
+shows a **HAR** link. The collector host is excluded from HTTP-mode capture. mitmproxy validates
+upstream TLS; k6 trusts the local mitmproxy CA for the diagnostic session. Browser mode uses
+Chromium's local-proxy certificate exception only while mitmproxy performs upstream verification.
+
+## 3. Multi-region runner fleet (Fly.io)
+
+The deployment script creates one app per region and runner type. Browser-probe apps mount a
+persistent Fly volume at `/app/.profiles`, so per-link cookies and storage survive restarts.
+
+### Deploy from GitHub Actions
+
+Add these repository Actions secrets:
+
+- `FLY_API_TOKEN`: Fly.io deploy token.
+- `ADTEST_CONTROL_PLANE_URL`: deployed Cloudflare Worker URL.
+- `ADTEST_RUNNER_TOKEN`: same value as the Worker `RUNNER_TOKEN` secret.
+
+Then open **Actions → Deploy AdTest runner fleet → Run workflow**. Defaults deploy k6 and browser
+probe runners in `iad lhr fra sin`. Set `k6_mitmproxy=1` only when you want diagnostic HAR capture;
+leave it at `0` for normal performance runs.
+
+The same deployment can be run locally with `flyctl` authenticated:
+
+```bash
+cd adtest-engine
 export CONTROL_PLANE_URL=https://<your-worker-host>
 export RUNNER_TOKEN=<the RUNNER_TOKEN secret>
-./deploy/deploy-runners.sh          # loops REGIONS x KINDS, one `fly deploy` each
+REGIONS="iad lhr fra sin" KINDS="k6 probe" K6_MITM=0 ./deploy/deploy-runners.sh
 ```
-The Fly app templates are `deploy/fly-k6-runner.toml` and `deploy/fly-browser-probe.toml`.
-On boot each runner calls `POST /api/runner/register` and heartbeats every 60 s; the control
-plane lists them under **Operations -> Infrastructure**, grouped by region, with online/offline
-status (a runner is online if its last heartbeat was within 120 s) and jobs completed.
 
-## 3. Verify
-- Open the Worker URL, sign in with `ADMIN_PASSWORD`.
-- Add an authorised target and serve its token at `/.well-known/adtest-verify.txt`.
-- Create a campaign and run it — a k6 runner should pick it up.
-- Register a smartlink and queue a probe — a browser-probe runner should report it.
-- Open a link report from the Link Registry.
+The Fly templates are `deploy/fly-k6-runner.toml` and `deploy/fly-browser-probe.toml`.
+Every runner registers and heartbeats every 60 seconds. The dashboard's **Operations → Infrastructure**
+view reports actual registered regions, online/offline state and completed jobs. A region is only
+reported when a runner is physically deployed there; it is never simulated.
 
-## Local end-to-end (no Cloudflare account)
-```bash
-cd control-plane && npm i && cp .dev.vars.example .dev.vars   # fill in the secrets
-npm run db:migrate:local && npm run dev
-# in another shell, from adtest-engine/:
-(cd upstream/k6 && go build -o /tmp/k6 .)
-K6_BIN=/tmp/k6 ./scripts/e2e-local.sh
-cd browser-probe && npm i && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-PLAYWRIGHT_BROWSERS_PATH=$(npm root -g)/.. node test/probe-e2e.mjs
-```
+## 4. Dashboard operations
+
+- **Smartlink Intelligence → Link Registry**: register a link, run a normal check or queue a browser probe.
+- **Smartlink Intelligence → Browser Probe Reports**: inspect probe status, region, load/LCP, blocked requests,
+  report JSON and HAR downloads.
+- **Operations → Infrastructure**: verify runner heartbeats and geographic coverage.
+- **Performance analytics**: open the run summary and, when k6 mitmproxy capture was enabled, download its HAR.
+
+## 5. CI validation
+
+The `AdTest Engine CI` workflow type-checks the Cloudflare Worker, applies migrations to local D1,
+runs generated browser-profile proofs, builds both runner images, and runs a k6-to-mitmproxy smoke test.
+A successful image build is not a substitute for deploying actual regional runners; verify their
+heartbeats in Infrastructure after deployment.
+
+## 6. End-to-end checks
+
+- Sign in to the Worker with `ADMIN_PASSWORD`.
+- Register an authorised target and complete the configured ownership/permission workflow.
+- Create and run a k6 campaign; verify the runner appears online and the run completes.
+- Register a Smartlink and queue a browser probe; verify its report and HAR appear in Browser Probe Reports.
+- Enable `ADTEST_K6_MITM=1` for a diagnostic run and confirm the k6 HAR link appears in Performance Analytics.
