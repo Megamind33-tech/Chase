@@ -8,7 +8,8 @@
     "discover": "node discover.mjs",
     "test": "node test/probe-e2e.mjs",
     "social": "node social/run.mjs",
-    "social:proof": "node social/proof.mjs"
+    "social:proof": "node social/proof.mjs",
+    "social:compare": "node social/compare.mjs"
   },
   "keywords": [],
   "author": "",
@@ -20,4 +21,4 @@
   },
   "private": true,
   "type": "module"
-}
+}\n
