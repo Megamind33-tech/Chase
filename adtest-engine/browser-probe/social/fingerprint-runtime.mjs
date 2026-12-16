@@ -4,10 +4,10 @@ import { createHash } from 'node:crypto';
 import { FingerprintGenerator } from 'fingerprint-generator';
 
 const PROFILE_TARGETS = {
-  'desktop-chromium-en-US': { browser: 'chrome', operatingSystem: 'linux', device: 'desktop', applyGeneratedScreen: true },
-  'desktop-chromium-de-DE': { browser: 'chrome', operatingSystem: 'linux', device: 'desktop', applyGeneratedScreen: true },
-  'mobile-pixel7-en-GB': { browser: 'chrome', operatingSystem: 'android', device: 'mobile', applyGeneratedScreen: false },
-  'mobile-iphone14-ja-JP': { browser: 'safari', operatingSystem: 'ios', device: 'mobile', applyGeneratedScreen: false },
+  'desktop-chromium-en-US': { browser: 'chrome', operatingSystem: 'linux', device: 'desktop', locale: 'en-US', applyGeneratedScreen: true },
+  'desktop-chromium-de-DE': { browser: 'chrome', operatingSystem: 'linux', device: 'desktop', locale: 'de-DE', applyGeneratedScreen: true },
+  'mobile-pixel7-en-GB': { browser: 'chrome', operatingSystem: 'android', device: 'mobile', locale: 'en-GB', applyGeneratedScreen: false },
+  'mobile-iphone14-ja-JP': { browser: 'safari', operatingSystem: 'ios', device: 'mobile', locale: 'ja-JP', applyGeneratedScreen: false },
 };
 
 export function generateFingerprintProfile(configName = 'desktop-chromium-en-US') {
@@ -17,6 +17,7 @@ export function generateFingerprintProfile(configName = 'desktop-chromium-en-US'
     browsers: [target.browser],
     operatingSystems: [target.operatingSystem],
     devices: [target.device],
+    locales: [target.locale],
   });
   const { fingerprint } = generator.getFingerprint();
   const nav = fingerprint.navigator ?? {};
@@ -27,7 +28,7 @@ export function generateFingerprintProfile(configName = 'desktop-chromium-en-US'
   // Generated mobile profiles contribute a matching browser/OS user agent and locale only.
   const options = {
     userAgent: nav.userAgent,
-    locale: nav.languages?.[0] || 'en-US',
+    locale: target.locale,
   };
   const appliedFields = ['userAgent', 'locale'];
   if (target.applyGeneratedScreen) {
