@@ -99,7 +99,14 @@ try {
       automationVisible: mobileMeasured.webdriver === true,
     };
     ok(`7a. ${configName} profile applied on ${browserEngineFor(configName)} with device settings preserved`,
-      Object.values(mobileChecks).every(Boolean), { profile: profile.summary, measured: mobileMeasured, checks: mobileChecks });
+      Object.values(mobileChecks).every(Boolean), {
+        checks: mobileChecks,
+        expected: { userAgent: profile.options.userAgent, locale: profile.options.locale,
+          viewport: expectedDevice.viewport, deviceScaleFactor: expectedDevice.deviceScaleFactor },
+        measured: { userAgent: mobileMeasured.user_agent, locale: mobileMeasured.locale,
+          viewport: mobileMeasured.viewport, touchPoints: mobileMeasured.hardware?.touchPoints,
+          webdriver: mobileMeasured.webdriver },
+      });
     mobileProfileEvidence[configName] = { profile_id: profile.id, applied_fields: profile.appliedFields, measured: mobileMeasured, checks: mobileChecks };
     await mobileContext.close();
   }
