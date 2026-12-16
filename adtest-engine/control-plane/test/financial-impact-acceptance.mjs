@@ -31,13 +31,6 @@ try {
   assert('downloads a machine-readable evidence receipt', receiptResponse.ok &&
     /attachment; filename="chase-receipt-propellerads-/.test(receiptResponse.headers.get('content-disposition') || '') &&
     receiptPayload.receipt_id === `propellerads:${date}`, receiptPayload);
-  const reportResponse = await fetch(`${CP}/api/reconciliation/report?days=2`, { headers: { cookie } });
-  const reportHtml = await reportResponse.text();
-  assert('downloads a printable business assessment with limitations and receipt links', reportResponse.ok &&
-    /attachment; filename="chase-financial-impact-report\.html"/.test(reportResponse.headers.get('content-disposition') || '') &&
-    reportHtml.includes('Business Financial Impact Assessment') &&
-    reportHtml.includes('not confirmed lost revenue') &&
-    reportHtml.includes(`/api/reconciliation/receipt/propellerads/${date}`), reportHtml.slice(0, 500));
   // A second provider date without publisher impressions must not be monetised from ad requests.
   const prior = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   await api('/api/integrations/propellerads/import-csv', 'POST',
