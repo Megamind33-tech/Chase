@@ -44,6 +44,24 @@ export async function smartlinkApi(req: Request, env: any, p: string): Promise<R
   }
   if ((m = /^\/api\/smartlinks\/([\w-]+)\/checks$/.exec(p))) return json((await env.DB.prepare(`SELECT * FROM smartlink_checks WHERE link_id=? ORDER BY id DESC LIMIT 100`).bind(m[1]).all()).results);
   if ((m = /^\/api\/smartlinks\/checks\/(\d+)\/hops$/.exec(p))) return json((await env.DB.prepare(`SELECT * FROM smartlink_hops WHERE check_id=? ORDER BY n`).bind(+m[1]).all()).results);
+  // Client-facing link report: one shareable document per link — what it is, where it goes now,
+  // its redirect chain, recent health and any open issues. Read-only, from stored evidence.
+  if ((m = /^\/api\/smartlinks\/([\w-]+)\/link-report(\.html)?$/.exec(p))) {
+    const link = await env.DB.prepare('SELECT * FROM smartlinks WHERE id=?').bind(m[1]).first();
+    if (!link) return json({ error: 'not found' }, 404);
+    const latest = await env.DB.prepare(`SELECT * FROM smartlink_checks WHERE link_id=? ORDER BY id DESC LIMIT 1`).bind(m[1]).first();
+    const hops = latest ? (await env.DB.prepare('SELECT * FROM smartlink_hops WHERE check_id=? ORDER BY n').bind(latest.id).all()).results : [];
+    const history = (await env.DB.prepare(`SELECT ts, location, outcome, hops, total_ms, final_domain, final_status FROM smartlink_checks WHERE link_id=? ORDER BY id DESC LIMIT 30`).bind(m[1]).all()).results;
+    const stats = await env.DB.prepare(`SELECT COUNT(*) checks, ROUND(100.0*AVG(outcome='ok'),1) availability_pct, CAST(AVG(CASE WHEN outcome='ok' THEN total_ms END) AS INT) avg_ms, MIN(ts) since FROM smartlink_checks WHERE link_id=? AND outcome!='blocked_by_robots'`).bind(m[1]).first();
+    const issues = (await env.DB.prepare(`SELECT type, severity, message, recommendation, created_at, resolved_at FROM alerts WHERE link_id=? ORDER BY id DESC LIMIT 20`).bind(m[1]).all()).results;
+    const report = { generated_at: new Date().toISOString(),
+      link: { url: link.url, provider: link.provider, campaign: link.campaign, labels: link.labels, owner: link.owner, monitoring: link.enabled ? `every ${link.interval_minutes} min` : 'paused', accepted_destination: link.baseline_domain },
+      current: latest ? { checked_at: latest.ts, from: latest.location, outcome: latest.outcome, final_url: latest.final_url, final_domain: latest.final_domain, status: latest.final_status, category: latest.category, load_ms: latest.total_ms } : null,
+      redirect_chain: hops.map((h: any) => ({ step: h.n + 1, status: h.status, kind: h.kind, url: h.url, domain: h.domain, latency_ms: h.latency_ms })),
+      reliability: stats, open_issues: issues.filter((i: any) => !i.resolved_at), history };
+    if (!m[2]) return json(report);
+    return new Response(linkReportHtml(report), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
   if (p === '/api/smartlinks/history') return json((await env.DB.prepare(`SELECT c.id, c.ts, c.location, c.outcome, c.hops, c.total_ms, c.final_domain, c.final_status, c.category, c.error, s.provider, s.url
       FROM smartlink_checks c JOIN smartlinks s ON s.id=c.link_id ORDER BY c.id DESC LIMIT 300`).all()).results);
   if (p === '/api/smartlinks/overview') {
@@ -68,3 +86,24 @@ export async function smartlinkApi(req: Request, env: any, p: string): Promise<R
   return null;
 }
 export { checkLink, scheduleDue, reportingDiscrepancies };
+
+const _esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+function linkReportHtml(r: any): string {
+  const t = (v: string) => (v ?? '').slice(0, 16).replace('T', ' ');
+  const rows = (a: any[], cols: [string, (x: any) => any][]) => `<table><tr>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr>${a.map(x => `<tr>${cols.map(c => `<td>${_esc(c[1](x))}</td>`).join('')}</tr>`).join('') || `<tr><td colspan=${cols.length}>No data</td></tr>`}</table>`;
+  const cur = r.current;
+  return `<!doctype html><meta charset=utf-8><title>Link report — ${_esc(r.link.provider)}</title><style>
+body{font:14px/1.5 system-ui;max-width:900px;margin:28px auto;color:#1b2333;padding:0 16px}h1{font-size:20px}h2{font-size:15px;margin-top:26px}
+table{border-collapse:collapse;width:100%;margin:8px 0}td,th{border-bottom:1px solid #e3e7ee;padding:7px 9px;text-align:left;font-size:13px;overflow-wrap:anywhere}
+.k{display:inline-block;margin:0 20px 10px 0}.k b{display:block;font-size:20px}.ok{color:#128a4e}.bad{color:#c22e3f}.mut{color:#687}.chip{display:inline-block;padding:2px 8px;border-radius:4px;background:#eef2fb;font-size:12px;margin-right:6px}</style>
+<h1>Smartlink report</h1><p class=mut>${_esc(r.link.provider)}${r.link.campaign ? ' · ' + _esc(r.link.campaign) : ''} · generated ${_esc(t(r.generated_at))}</p>
+<p><span class=chip>${_esc(r.link.monitoring)}</span>${(r.link.labels || '').split(',').filter(Boolean).map((l: string) => `<span class=chip>${_esc(l)}</span>`).join('')}</p>
+<p><b>Link:</b> <code>${_esc(r.link.url)}</code></p>
+<div>${cur ? `<span class=k><span class=mut>Status</span><b class="${cur.outcome === 'ok' ? 'ok' : 'bad'}">${_esc(cur.outcome)}</b></span><span class=k><span class=mut>Destination</span><b>${_esc(cur.final_domain ?? '—')}</b></span><span class=k><span class=mut>Category</span><b>${_esc(cur.category ?? '—')}</b></span><span class=k><span class=mut>Load</span><b>${_esc(cur.load_ms ?? '—')} ms</b></span>` : '<p>No checks yet.</p>'}
+<span class=k><span class=mut>Availability</span><b>${_esc(r.reliability?.availability_pct ?? '—')}%</b></span><span class=k><span class=mut>Avg latency</span><b>${_esc(r.reliability?.avg_ms ?? '—')} ms</b></span><span class=k><span class=mut>Checks</span><b>${_esc(r.reliability?.checks ?? 0)}</b></span></div>
+${cur ? `<p><b>Final URL:</b> <code>${_esc(cur.final_url)}</code></p>` : ''}
+<h2>Redirect chain</h2>${rows(r.redirect_chain, [['Step', x => x.step], ['Status', x => x.status], ['Type', x => x.kind], ['Domain', x => x.domain], ['Latency', x => x.latency_ms + ' ms'], ['URL', x => x.url]])}
+${r.open_issues.length ? `<h2>Open issues</h2>${rows(r.open_issues, [['Severity', x => x.severity], ['Issue', x => x.message], ['Recommended action', x => x.recommendation]])}` : '<h2>Open issues</h2><p class=ok>None.</p>'}
+<h2>Recent checks</h2>${rows(r.history, [['When', x => t(x.ts)], ['From', x => x.location], ['Outcome', x => x.outcome], ['Hops', x => x.hops], ['Latency', x => (x.total_ms ?? '—') + ' ms'], ['Destination', x => x.final_domain], ['Status', x => x.final_status]])}
+<p class=mut style=margin-top:28px>AdTest Engine · monitoring report from recorded checks.</p>`;
+}
