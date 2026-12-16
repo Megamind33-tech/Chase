@@ -55,6 +55,28 @@ jobs:
           done
           cat /tmp/chase-wrangler.log
           exit 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser-probe and mitmproxy dependencies
+        working-directory: adtest-engine/browser-probe
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
+        run: |
+          npm install --no-audit --no-fund
+          python -m venv .venv
+          .venv/bin/pip install --no-cache-dir -r requirements.txt
+          npx playwright install --with-deps chromium
+      - name: Browser probe end-to-end acceptance
+        working-directory: adtest-engine/browser-probe
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
+          MITMDUMP: ${{ github.workspace }}/adtest-engine/browser-probe/.venv/bin/mitmdump
+          CONTROL_PLANE_URL: http://127.0.0.1:8787
+          RUNNER_TOKEN: dev-runner-token
+          ADMIN_PASSWORD: dev-password
+          RUNNER_REGION: local-ci
+        run: npm test
       - name: Financial impact and downloadable receipt acceptance
         run: npm run test:financial
       - name: Smartlink intelligence acceptance
