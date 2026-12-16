@@ -162,6 +162,14 @@ SL['Anomaly Detection'] = async () => { const o = await api('/smartlinks/overvie
   return `<div class="card">${table(o.alerts, [['When', 0, x => t16(x.created_at)], ['Severity', 0, x => sev(x.severity)], ['Type', 'type'], ['Link / provider', 0, x => esc(x.url || x.provider || '')], ['What happened', 'message'], ['Recommended action', 'recommendation'],
     ['', 0, x => x.resolved_at ? `<span class="muted">resolved ${t16(x.resolved_at)}</span>` : `${x.type === 'destination_change' ? `<button class="sm" data-slaccept="${x.link_id}">Accept destination</button> ` : ''}<button class="sm ghost" data-resolve="${x.id}">Resolve</button>`]])}</div>`; };
 SL['Provider Integrations'] = () => V['Network integrations']();
+SL['Checker Comparison'] = async () => {
+  const rows = await api('/smartlinks/checker-results');
+  return `<div class="card"><h3>Independent link-checker comparison</h3>
+    <p class="muted">Siemens is an independent cached HTTP-health signal. Chase's native result remains the source of redirect-hop history. A disagreement is evidence to investigate, not an automatic override.</p>
+    ${table(rows, [['Checked', 0, x => t16(x.checked_at)], ['Provider', 'provider'], ['URL', 0, x => `<span class="mono">${esc(x.url)}</span>`], ['Chase', 'native_outcome'], ['Siemens', 0, x => `<b>${esc(x.status)}</b>`], ['HTTP', 'http_status'], ['Error', 'error'], ['Service', 0, x => esc(new URL(x.service_url).host)]])}
+    ${rows.length ? '' : '<p class="muted">No Siemens results yet. Configure SIEMENS_LINK_CHECKER_URL and run a Smartlink check.</p>'}
+  </div>`;
+};
 SL['Browser Probe Reports'] = async () => {
   const probes = await api('/smartlinks/probes');
   const queued = probes.filter(x => x.status === 'queued').length;
@@ -187,7 +195,7 @@ const budgetBars = b => [['Today', b.spentToday, b.daily], ['This month', b.spen
 
 const NAV_GROUPS = [
   ['Testing', ['Overview', 'Test campaigns', 'Autonomous agents', 'Traffic simulator', 'Browser testing', 'Performance analytics', 'Fraud detection lab', 'Execution history']],
-  ['Smartlink Intelligence', ['◆ Smartlink Overview', '◆ Link Registry', '◆ Redirect Explorer', '◆ Destination Intelligence', '◆ Geographic Monitoring', '◆ Performance Analytics', '◆ Anomaly Detection', '◆ Browser Probe Reports', '◆ Monitoring History', '◆ Smartlink Analyst']],
+  ['Smartlink Intelligence', ['◆ Smartlink Overview', '◆ Link Registry', '◆ Redirect Explorer', '◆ Destination Intelligence', '◆ Geographic Monitoring', '◆ Performance Analytics', '◆ Anomaly Detection', '◆ Checker Comparison', '◆ Browser Probe Reports', '◆ Monitoring History', '◆ Smartlink Analyst']],
   ['Revenue & reporting', ['Network integrations', '◆ Provider Integrations', 'Reconciliation']],
   ['Operations', ['Infrastructure costs', 'Settings']],
 ];
