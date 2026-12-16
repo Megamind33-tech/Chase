@@ -78,7 +78,7 @@ export async function probe(url, { out, profileDir, linkId } = {}) {
     return n ? { ttfb_ms: Math.round(n.responseStart), dom_content_loaded_ms: Math.round(n.domContentLoadedEventEnd), load_ms: Math.round(n.loadEventEnd), lcp_ms: Math.round(window.__adtestLcp) } : null; }).catch(() => null);
   const storage = await page.evaluate(() => ({ localStorage: Object.keys(localStorage), sessionStorage: Object.keys(sessionStorage) })).catch(() => null);
   const consent = await page.evaluate(CMP_PROBE).catch(() => null);
-  // Browser fingerprint READ-OUT: measured, not injected. navigator.webdriver stays true.
+  // Browser fingerprint READ-OUT: measured, not injected.
   const capabilities = await page.evaluate(CAPABILITY_PROBE).catch(() => null);
   const title = await page.title().catch(() => null);
   const finalUrl = page.url();
