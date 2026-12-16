@@ -19,12 +19,12 @@ class LabelledHttpClient extends FetchHttpClient {
 }
 
 const LABEL = 'AdTestEngine-Discovery/1.0 (+automated crawl)';
-export async function discover(startUrl, { patterns, max = 50 } = {}) {
+export async function discover(startUrl, { patterns, max = 500, concurrency = 8, perMinute = 120 } = {}) {
   const b = await chromium.launch(); const ua = `${await (await b.newPage()).evaluate(() => navigator.userAgent)} ${LABEL}`; await b.close();
   const start = new URL(startUrl); const res = { pages: [], candidates: new Map(), external: new Set(), skipped_by_robots: [] };
   const crawler = new PlaywrightCrawler({
     httpClient: new LabelledHttpClient(LABEL),
-    maxRequestsPerCrawl: max, maxConcurrency: 2, respectRobotsTxtFile: { userAgent: LABEL.split('/')[0] },
+    maxRequestsPerCrawl: max, maxConcurrency: concurrency, maxRequestsPerMinute: perMinute, respectRobotsTxtFile: { userAgent: LABEL.split('/')[0] },
     onSkippedRequest: (a) => { if (a?.reason === 'robotsTxt') res.skipped_by_robots.push(a.url ?? a.request?.url); },
     // Crawlee v4: fingerprints are configured on the pool. Disabled: we label, we do not impersonate.
     browserPool: playwrightBrowserPool({ useFingerprints: false,
@@ -55,7 +55,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   log.setLevel(log.LEVELS.ERROR);
   const opt = k => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : undefined; };
   const patterns = (opt('pattern') ?? '').split(',').filter(Boolean);
-  const out = await discover(process.argv[2], { patterns, max: +(opt('max') ?? 50) });
+  const out = await discover(process.argv[2], { patterns, max: +(opt('max') ?? 500), concurrency: +(opt('concurrency') ?? 8), perMinute: +(opt('per-minute') ?? 120) });
   if (process.argv.includes('--register')) {
     const cp = process.env.CONTROL_PLANE_URL; let cookie = '';
     const r = await fetch(cp + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: process.env.ADMIN_PASSWORD }) });

@@ -1,0 +1,1374 @@
+[
+  {
+    "profile": "facebook",
+    "label": "Social feed fixture",
+    "viewport": "desktop",
+    "run": 1,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/facebook",
+    "selected_link": {
+      "text": "Learn more",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_feed",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 67,
+    "page_load": {
+      "load_ms": 35,
+      "ttfb_ms": 13
+    },
+    "cookies": {
+      "before": 0,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "sim_visitor",
+        "landing_sid",
+        "tracking",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": false,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390968538,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/facebook"
+      },
+      {
+        "t": 1797390968558,
+        "type": "selected_link",
+        "text": "Learn more",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390968627,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "facebook",
+    "label": "Social feed fixture",
+    "viewport": "desktop",
+    "run": 2,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/facebook",
+    "selected_link": {
+      "text": "Learn more",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_feed",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 67,
+    "page_load": {
+      "load_ms": 30,
+      "ttfb_ms": 10
+    },
+    "cookies": {
+      "before": 2,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "landing_sid",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": true,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390968750,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/facebook"
+      },
+      {
+        "t": 1797390968769,
+        "type": "selected_link",
+        "text": "Learn more",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390968838,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "facebook",
+    "label": "Social feed fixture",
+    "viewport": "mobile",
+    "run": 1,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/facebook",
+    "selected_link": {
+      "text": "Learn more",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_feed",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 60,
+    "page_load": {
+      "load_ms": 31,
+      "ttfb_ms": 12
+    },
+    "cookies": {
+      "before": 0,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "sim_visitor",
+        "landing_sid",
+        "tracking",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": false,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390968991,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/facebook"
+      },
+      {
+        "t": 1797390969009,
+        "type": "selected_link",
+        "text": "Learn more",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390969071,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "facebook",
+    "label": "Social feed fixture",
+    "viewport": "mobile",
+    "run": 2,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/facebook",
+    "selected_link": {
+      "text": "Learn more",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_feed",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 64,
+    "page_load": {
+      "load_ms": 31,
+      "ttfb_ms": 9
+    },
+    "cookies": {
+      "before": 2,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "landing_sid",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": true,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390969220,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/facebook"
+      },
+      {
+        "t": 1797390969239,
+        "type": "selected_link",
+        "text": "Learn more",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390969305,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_feed&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "blogspot",
+    "label": "Blog article fixture",
+    "viewport": "desktop",
+    "run": 1,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/blogspot",
+    "selected_link": {
+      "text": "Get the app",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_blog",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 70,
+    "page_load": {
+      "load_ms": 30,
+      "ttfb_ms": 10
+    },
+    "cookies": {
+      "before": 0,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "sim_visitor",
+        "landing_sid",
+        "tracking",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": false,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "googleads.g.doubleclick.net",
+      "pagead2.googlesyndication.com"
+    ],
+    "events": [
+      {
+        "t": 1797390969424,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/blogspot"
+      },
+      {
+        "t": 1797390969483,
+        "type": "click",
+        "text": "Read the full article"
+      },
+      {
+        "t": 1797390969497,
+        "type": "selected_link",
+        "text": "Get the app",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390969569,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "blogspot",
+    "label": "Blog article fixture",
+    "viewport": "desktop",
+    "run": 2,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/blogspot",
+    "selected_link": {
+      "text": "Get the app",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_blog",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 66,
+    "page_load": {
+      "load_ms": 27,
+      "ttfb_ms": 10
+    },
+    "cookies": {
+      "before": 2,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "landing_sid",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": true,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390969685,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/blogspot"
+      },
+      {
+        "t": 1797390969753,
+        "type": "click",
+        "text": "Read the full article"
+      },
+      {
+        "t": 1797390969768,
+        "type": "selected_link",
+        "text": "Get the app",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390969837,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "blogspot",
+    "label": "Blog article fixture",
+    "viewport": "mobile",
+    "run": 1,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/blogspot",
+    "selected_link": {
+      "text": "Get the app",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_blog",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 65,
+    "page_load": {
+      "load_ms": 31,
+      "ttfb_ms": 10
+    },
+    "cookies": {
+      "before": 0,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "sim_visitor",
+        "landing_sid",
+        "tracking",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": false,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390970000,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/blogspot"
+      },
+      {
+        "t": 1797390970071,
+        "type": "click",
+        "text": "Read the full article"
+      },
+      {
+        "t": 1797390970088,
+        "type": "selected_link",
+        "text": "Get the app",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390970155,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "blogspot",
+    "label": "Blog article fixture",
+    "viewport": "mobile",
+    "run": 2,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/blogspot",
+    "selected_link": {
+      "text": "Get the app",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_blog",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 69,
+    "page_load": {
+      "load_ms": 29,
+      "ttfb_ms": 9
+    },
+    "cookies": {
+      "before": 2,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "landing_sid",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": true,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390970309,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/blogspot"
+      },
+      {
+        "t": 1797390970367,
+        "type": "click",
+        "text": "Read the full article"
+      },
+      {
+        "t": 1797390970381,
+        "type": "selected_link",
+        "text": "Get the app",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390970453,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_blog&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "youtube",
+    "label": "Video page fixture",
+    "viewport": "desktop",
+    "run": 1,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/youtube",
+    "selected_link": {
+      "text": "Visit offer",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_video",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 58,
+    "page_load": {
+      "load_ms": 30,
+      "ttfb_ms": 9
+    },
+    "cookies": {
+      "before": 0,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "sim_visitor",
+        "landing_sid",
+        "tracking",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": false,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390970581,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/youtube"
+      },
+      {
+        "t": 1797390970641,
+        "type": "click",
+        "text": "Show more"
+      },
+      {
+        "t": 1797390970643,
+        "type": "selected_link",
+        "text": "Visit offer",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390970703,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "youtube",
+    "label": "Video page fixture",
+    "viewport": "desktop",
+    "run": 2,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/youtube",
+    "selected_link": {
+      "text": "Visit offer",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_video",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 61,
+    "page_load": {
+      "load_ms": 29,
+      "ttfb_ms": 9
+    },
+    "cookies": {
+      "before": 2,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "landing_sid",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": true,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390970836,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/youtube"
+      },
+      {
+        "t": 1797390970888,
+        "type": "click",
+        "text": "Show more"
+      },
+      {
+        "t": 1797390970890,
+        "type": "selected_link",
+        "text": "Visit offer",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390970952,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "youtube",
+    "label": "Video page fixture",
+    "viewport": "mobile",
+    "run": 1,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/youtube",
+    "selected_link": {
+      "text": "Visit offer",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_video",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 55,
+    "page_load": {
+      "load_ms": 27,
+      "ttfb_ms": 9
+    },
+    "cookies": {
+      "before": 0,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "sim_visitor",
+        "landing_sid",
+        "tracking",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": false,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390971106,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/youtube"
+      },
+      {
+        "t": 1797390971157,
+        "type": "click",
+        "text": "Show more"
+      },
+      {
+        "t": 1797390971159,
+        "type": "selected_link",
+        "text": "Visit offer",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390971216,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "youtube",
+    "label": "Video page fixture",
+    "viewport": "mobile",
+    "run": 2,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/youtube",
+    "selected_link": {
+      "text": "Visit offer",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_video",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 55,
+    "page_load": {
+      "load_ms": 27,
+      "ttfb_ms": 10
+    },
+    "cookies": {
+      "before": 2,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "landing_sid",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": true,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390971363,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/youtube"
+      },
+      {
+        "t": 1797390971422,
+        "type": "click",
+        "text": "Show more"
+      },
+      {
+        "t": 1797390971424,
+        "type": "selected_link",
+        "text": "Visit offer",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390971480,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_video&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "reddit",
+    "label": "Community discussion fixture",
+    "viewport": "desktop",
+    "run": 1,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/reddit",
+    "selected_link": {
+      "text": "View offer",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_community",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 55,
+    "page_load": {
+      "load_ms": 26,
+      "ttfb_ms": 9
+    },
+    "cookies": {
+      "before": 0,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "sim_visitor",
+        "landing_sid",
+        "tracking",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": false,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390971583,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/reddit"
+      },
+      {
+        "t": 1797390971638,
+        "type": "click",
+        "text": "Comments (12)"
+      },
+      {
+        "t": 1797390971640,
+        "type": "selected_link",
+        "text": "View offer",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390971696,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "reddit",
+    "label": "Community discussion fixture",
+    "viewport": "desktop",
+    "run": 2,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/reddit",
+    "selected_link": {
+      "text": "View offer",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_community",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 57,
+    "page_load": {
+      "load_ms": 27,
+      "ttfb_ms": 9
+    },
+    "cookies": {
+      "before": 2,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "landing_sid",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": true,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "googleads.g.doubleclick.net",
+      "pagead2.googlesyndication.com"
+    ],
+    "events": [
+      {
+        "t": 1797390971804,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/reddit"
+      },
+      {
+        "t": 1797390971854,
+        "type": "click",
+        "text": "Comments (12)"
+      },
+      {
+        "t": 1797390971856,
+        "type": "selected_link",
+        "text": "View offer",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390971915,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "reddit",
+    "label": "Community discussion fixture",
+    "viewport": "mobile",
+    "run": 1,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/reddit",
+    "selected_link": {
+      "text": "View offer",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_community",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 71,
+    "page_load": {
+      "load_ms": 40,
+      "ttfb_ms": 14
+    },
+    "cookies": {
+      "before": 0,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "sim_visitor",
+        "landing_sid",
+        "tracking",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": false,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390972060,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/reddit"
+      },
+      {
+        "t": 1797390972106,
+        "type": "click",
+        "text": "Comments (12)"
+      },
+      {
+        "t": 1797390972108,
+        "type": "selected_link",
+        "text": "View offer",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390972182,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  },
+  {
+    "profile": "reddit",
+    "label": "Community discussion fixture",
+    "viewport": "mobile",
+    "run": 2,
+    "labelled": "SIMULATED",
+    "start": "http://127.0.0.1:8793/social/reddit",
+    "selected_link": {
+      "text": "View offer",
+      "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+    },
+    "chain": [
+      {
+        "url": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://127.0.0.1:8792/trk-attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://127.0.0.1:8792/trk-attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 302,
+        "location": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "status": 200,
+        "location": null
+      }
+    ],
+    "final_url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+    "final_status": 200,
+    "landing_title": "Offer",
+    "campaign_params": {
+      "utm_source": "sim_community",
+      "utm_medium": "social",
+      "utm_campaign": "sim_spring"
+    },
+    "navigation_ok": true,
+    "redirect_ok": true,
+    "landing_ok": true,
+    "attribution_ok": true,
+    "latency_ms": 75,
+    "page_load": {
+      "load_ms": 36,
+      "ttfb_ms": 12
+    },
+    "cookies": {
+      "before": 2,
+      "after": 5,
+      "changed": [
+        "sim_session",
+        "landing_sid",
+        "fp_pref"
+      ]
+    },
+    "session_cookie_at_start": true,
+    "browser_errors": [],
+    "blocked_ad_requests": [
+      "pagead2.googlesyndication.com",
+      "googleads.g.doubleclick.net"
+    ],
+    "events": [
+      {
+        "t": 1797390972334,
+        "type": "start_page",
+        "url": "http://127.0.0.1:8793/social/reddit"
+      },
+      {
+        "t": 1797390972392,
+        "type": "click",
+        "text": "Comments (12)"
+      },
+      {
+        "t": 1797390972399,
+        "type": "selected_link",
+        "text": "View offer",
+        "href": "http://127.0.0.1:8792/sl/attr?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring"
+      },
+      {
+        "t": 1797390972476,
+        "type": "landed",
+        "url": "http://localhost:8792/landing?utm_source=sim_community&utm_medium=social&utm_campaign=sim_spring",
+        "title": "Offer"
+      }
+    ],
+    "error": null
+  }
+]

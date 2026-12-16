@@ -27,6 +27,8 @@ http.createServer((req, res) => {
       <a href="/private/members">Members</a> <a href="https://example.org/partner">Partner</a>`));
     case '/about': return send(200, html(`<a href="/blog">Blog</a> <a href="${A}/sl/abc?sub=about">App</a>`));
     case '/private/members': return send(200, html(`<a href="${A}/sl/secret">secret</a>`));
+    case '/sl/attr': return send(302, '', { location: `${A}/trk-attr${u.search}` });
+    case '/trk-attr': return send(302, '', { location: `${B}/landing${u.search}` });
     case '/sl/dead': return send(302, '', { location: `${B}/gone` });
   }
   send(404, html('not found'));
