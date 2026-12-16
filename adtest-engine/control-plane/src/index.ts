@@ -61,7 +61,7 @@ export function runCost(env: Env, mode: string, visits: number, elapsedS: number
 async function settings(env: Env) {
   const { results } = await env.DB.prepare('SELECT key,value FROM settings').all<{ key: string; value: string }>();
   const defaults = { daily_budget_usd: '50', monthly_budget_usd: '1000', max_vus: '200', max_visits_per_run: '50000', daily_visit_global_cap: '1000000', ramp_up_hours: '4', max_concurrent_runs: '20', worker_concurrency: '50',
-    max_checks_per_tick: '500', check_retention_days: '90', default_check_interval_minutes: '60', probe_interval_minutes: '1440', fingerprint_injector_enabled: '0', unique_fingerprint_per_visit: '0' };
+    max_checks_per_tick: '500', check_retention_days: '90', default_check_interval_minutes: '60', probe_interval_minutes: '1440', smartlink_respect_robots: '0', fingerprint_injector_enabled: '0', unique_fingerprint_per_visit: '0' };
   return { ...defaults, ...Object.fromEntries(results.map(r => [r.key, r.value])) };
 }
 async function spend(env: Env) {
@@ -435,7 +435,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const uniqueEnabled = String(b.unique_fingerprint_per_visit ?? current.unique_fingerprint_per_visit);
     if (uniqueEnabled === '1' && injectorEnabled !== '1')
       return json({ error: 'Unique fingerprint per visit requires Fingerprint Injector to be ON.' }, 400);
-    const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes', 'daily_visit_global_cap', 'ramp_up_hours', 'max_concurrent_runs', 'worker_concurrency', 'fingerprint_injector_enabled', 'unique_fingerprint_per_visit'];
+    const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes', 'smartlink_respect_robots', 'daily_visit_global_cap', 'ramp_up_hours', 'max_concurrent_runs', 'worker_concurrency', 'fingerprint_injector_enabled', 'unique_fingerprint_per_visit'];
     await env.DB.batch(Object.entries(b).filter(([k]) => allowed.includes(k)).map(([k, v]) => env.DB.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').bind(k, String(+v))));
     return json(await settings(env));
   }
