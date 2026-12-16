@@ -19,7 +19,13 @@ RUN npx playwright install chromium
 
 # mitmproxy in a venv (pinned in requirements.txt).
 COPY requirements.txt ./
-RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir -r requirements.txt
+# mitmproxy 12 needs Python >=3.12 but Debian bookworm ships 3.11, so uv fetches a 3.12 interpreter
+# into /opt/python (world-readable, since the runner drops to a non-root user below).
+ENV UV_PYTHON_INSTALL_DIR=/opt/python
+RUN python3 -m venv /opt/uv && /opt/uv/bin/pip install --no-cache-dir uv \
+ && /opt/uv/bin/uv venv --python 3.12 .venv \
+ && /opt/uv/bin/uv pip install --python .venv/bin/python --no-cache -r requirements.txt \
+ && rm -rf /opt/uv /root/.cache
 ENV MITMDUMP=/app/.venv/bin/mitmdump
 
 COPY . .
