@@ -61,12 +61,12 @@ export async function probeAdminApi(req: Request, env: any, p: string): Promise<
     if (regions.length) {
       for (const region of regions) {
         const row = await env.DB.prepare(`INSERT INTO smartlink_probes (link_id, status, requested_at, requested_region) VALUES (?, 'queued', ?, ?) RETURNING id`)
-          .bind(m[1], now(), region).first<{ id: number }>();
+          .bind(m[1], now(), region).first() as { id: number } | null;
         if (row) ids.push(row.id);
       }
     } else {
       const row = await env.DB.prepare(`INSERT INTO smartlink_probes (link_id, status, requested_at, requested_region) VALUES (?, 'queued', ?, NULL) RETURNING id`)
-        .bind(m[1], now()).first<{ id: number }>();
+        .bind(m[1], now()).first() as { id: number } | null;
       if (row) ids.push(row.id);
     }
     await env.DB.prepare('UPDATE smartlinks SET last_probe_at=? WHERE id=?').bind(now(), m[1]).run();
