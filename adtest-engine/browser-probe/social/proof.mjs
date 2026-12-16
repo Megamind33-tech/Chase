@@ -30,11 +30,12 @@ const browser = await chromium.launch({ headless: true });
 let persistent;
 try {
   persistent = await chromium.launchPersistentContext(store, { headless: true, ...contextOptions('desktop-chromium-en-US') });
-  await persistent.addCookies([{ name: 'adtest_probe', value: '1', url: 'http://127.0.0.1' }]);
+  await persistent.addCookies([{ name: 'adtest_probe', value: '1', url: 'http://127.0.0.1', expires: Math.floor(Date.now() / 1000) + 3600 }]);
   await persistent.close();
   persistent = await chromium.launchPersistentContext(store, { headless: true, ...contextOptions('desktop-chromium-en-US') });
   const persisted = (await persistent.cookies('http://127.0.0.1')).some(c => c.name === 'adtest_probe');
-  ok('4. Session and persistent cookie survive context reopen', session.isUsable() && session.usageCount >= 1 && persisted, { usable: session.isUsable(), usageCount: session.usageCount, persisted });
+  ok('4. Crawlee session remains usable during the proof', session.isUsable() && session.usageCount >= 1, { usable: session.isUsable(), usageCount: session.usageCount });
+  ok('4a. Persistent browser cookie survives a clean context reopen', persisted, { persisted, cookie_names: (await persistent.cookies('http://127.0.0.1')).map(c => c.name) });
   await persistent.close();
   persistent = null;
 
