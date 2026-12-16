@@ -71,10 +71,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Validate regional deployment script syntax
+        run: bash -n adtest-engine/deploy/deploy-runners.sh
       - name: Build browser-probe image
         run: docker build -f adtest-engine/browser-probe/Dockerfile -t adtest-browser-probe adtest-engine/browser-probe
       - name: Build k6 runner image
         run: docker build -f adtest-engine/runner/Dockerfile -t adtest-k6-runner adtest-engine
+      - name: Check Python and shell diagnostics
+        run: docker run --rm --entrypoint bash adtest-k6-runner -lc 'bash -n /app/test/mitm-smoke.sh && python3 -m py_compile /app/mitm_k6.py'
       - name: Check runner JavaScript syntax
         run: |
           docker run --rm --entrypoint node adtest-k6-runner --check /app/runner.mjs
