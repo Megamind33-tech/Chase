@@ -1,8 +1,8 @@
 // Live browser proof. Every profile assertion is measured inside a real Chromium page.
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { SessionPool, Configuration } from 'crawlee';
-import { BROWSER_MATRIX, CAPABILITY_PROBE, contextOptions, inspectFingerprintConfig } from './capabilities.mjs';
-import { generateUniqueFingerprintProfile } from './fingerprint-runtime.mjs';
+import { BROWSER_MATRIX, CAPABILITY_PROBE, contextOptions, inspectFingerprintConfig, browserEngineFor } from './capabilities.mjs';
+import { generateFingerprintProfile, generateUniqueFingerprintProfile } from './fingerprint-runtime.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -27,6 +27,7 @@ session.userData.label = 'adtest-proof';
 session.markGood();
 const store = fs.mkdtempSync(path.join(os.tmpdir(), 'adtest-proof-'));
 const browser = await chromium.launch({ headless: true });
+const webkitBrowser = await webkit.launch({ headless: true });
 let persistent;
 try {
   persistent = await chromium.launchPersistentContext(store, { headless: true, ...contextOptions('desktop-chromium-en-US') });
@@ -78,6 +79,31 @@ try {
   });
   await appliedContext.close();
 
+  // 5a. Generate and apply engine-matched profiles on Android Chromium and iOS WebKit.
+  const mobileProfileEvidence = {};
+  for (const configName of ['mobile-pixel7-en-GB', 'mobile-iphone14-ja-JP']) {
+    const profile = generateFingerprintProfile(configName);
+    const engine = browserEngineFor(configName) === 'webkit' ? webkitBrowser : browser;
+    const expectedDevice = contextOptions(configName);
+    const mobileContext = await engine.newContext({ ...expectedDevice, ...profile.options });
+    const mobilePage = await mobileContext.newPage();
+    await mobilePage.setContent('<!doctype html><title>Mobile profile proof</title>');
+    const mobileMeasured = await mobilePage.evaluate(CAPABILITY_PROBE);
+    const mobileChecks = {
+      userAgent: mobileMeasured.user_agent === profile.options.userAgent,
+      locale: String(mobileMeasured.locale ?? '').toLowerCase() === profile.options.locale.toLowerCase(),
+      deviceViewportPreserved: mobileMeasured.viewport.width === expectedDevice.viewport.width &&
+        mobileMeasured.viewport.height === expectedDevice.viewport.height,
+      deviceScaleFactorPreserved: mobileMeasured.viewport.dpr === expectedDevice.deviceScaleFactor,
+      touchCapabilityPreserved: (mobileMeasured.hardware?.touchPoints ?? 0) > 0,
+      automationVisible: mobileMeasured.webdriver === true,
+    };
+    ok(`7a. ${configName} profile applied on ${browserEngineFor(configName)} with device settings preserved`,
+      Object.values(mobileChecks).every(Boolean), { profile: profile.summary, measured: mobileMeasured, checks: mobileChecks });
+    mobileProfileEvidence[configName] = { profile_id: profile.id, applied_fields: profile.appliedFields, measured: mobileMeasured, checks: mobileChecks };
+    await mobileContext.close();
+  }
+
   // 6. Unique visits receive isolated cookie jars.
   const visitA = await browser.newContext({ ...contextOptions('desktop-chromium-en-US'), ...profileA.options });
   const visitB = await browser.newContext({ ...contextOptions('desktop-chromium-en-US'), ...profileB.options });
@@ -90,12 +116,13 @@ try {
   // 7. The live profile measurement is stored for inspection.
   const out = path.join(here, 'out');
   fs.mkdirSync(out, { recursive: true });
-  const proofResult = { baseline, generated_profile: { id: profileA.id, summary: profileA.summary, applied_fields: profileA.appliedFields, observed_only_fields: profileA.observedOnlyFields }, measured, checks };
+  const proofResult = { baseline, mobile_profiles: mobileProfileEvidence, generated_profile: { id: profileA.id, summary: profileA.summary, applied_fields: profileA.appliedFields, observed_only_fields: profileA.observedOnlyFields }, measured, checks };
   fs.writeFileSync(path.join(out, 'proof-capabilities.json'), JSON.stringify(proofResult, null, 2));
   ok('9. Baseline, requested profile and measured browser evidence stored', fs.existsSync(path.join(out, 'proof-capabilities.json')));
 
 } finally {
   if (persistent) await persistent.close().catch(() => {});
+  await webkitBrowser.close();
   await browser.close();
   await pool.teardown();
   fs.rmSync(store, { recursive: true, force: true });
