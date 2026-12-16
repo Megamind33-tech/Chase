@@ -1,0 +1,291 @@
+import { ADAPTERS, parseCsv } from './adapters/registry';
+export { RunCoordinator } from './coordinator';
+
+export interface Env {
+  DB: D1Database; REPORTS: R2Bucket; JOBS: Queue<{ runId: string }>; COORDINATOR: DurableObjectNamespace; ASSETS: Fetcher;
+  ADMIN_PASSWORD: string; SESSION_SECRET: string; RUNNER_TOKEN: string;
+  RUNNER_COST_PER_HOUR_USD: string; COST_PER_1K_HTTP_VISITS_USD: string; COST_PER_1K_BROWSER_VISITS_USD: string;
+}
+
+const json = (d: unknown, status = 200, h: HeadersInit = {}) =>
+  new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json', ...h } });
+const now = () => new Date().toISOString();
+const today = () => now().slice(0, 10);
+const uid = () => crypto.randomUUID();
+
+// ---------- auth (HMAC-signed session cookie; runner bearer token) ----------
+async function hmac(secret: string, msg: string) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg))))).replace(/=+$/, '');
+}
+const safeEq = (a: string, b: string) => { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; };
+async function makeSession(env: Env) { const exp = Date.now() + 12 * 3600e3; return `${exp}.${await hmac(env.SESSION_SECRET, String(exp))}`; }
+async function isAdmin(req: Request, env: Env) {
+  const m = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.get('cookie') ?? ''); if (!m) return false;
+  const [exp, sig] = m[1].split('.'); return +exp > Date.now() && safeEq(sig ?? '', await hmac(env.SESSION_SECRET, exp));
+}
+const isRunner = (req: Request, env: Env) => safeEq(req.headers.get('authorization') ?? '', `Bearer ${env.RUNNER_TOKEN}`);
+
+// ---------- cost + budget ----------
+export function runCost(env: Env, mode: string, visits: number, elapsedS: number) {
+  const per1k = +(mode === 'browser' ? env.COST_PER_1K_BROWSER_VISITS_USD : env.COST_PER_1K_HTTP_VISITS_USD);
+  return +(visits / 1000 * per1k + elapsedS / 3600 * +env.RUNNER_COST_PER_HOUR_USD).toFixed(6);
+}
+async function settings(env: Env) {
+  const { results } = await env.DB.prepare('SELECT key,value FROM settings').all<{ key: string; value: string }>();
+  return Object.fromEntries(results.map(r => [r.key, r.value]));
+}
+async function spend(env: Env) {
+  const d = today(), m = d.slice(0, 7);
+  const r = await env.DB.prepare(`SELECT
+     COALESCE((SELECT SUM(amount_usd) FROM costs WHERE date=?1),0) AS day_closed,
+     COALESCE((SELECT SUM(amount_usd) FROM costs WHERE substr(date,1,7)=?2),0) AS month_closed,
+     COALESCE((SELECT SUM(cost_usd) FROM runs WHERE status IN ('leased','running')),0) AS inflight`).bind(d, m).first<any>();
+  return { day: r.day_closed + r.inflight, month: r.month_closed + r.inflight };
+}
+export async function budgetState(env: Env) {
+  const s = await settings(env), sp = await spend(env);
+  const daily = +s.daily_budget_usd, monthly = +s.monthly_budget_usd;
+  return { daily, monthly, spentToday: +sp.day.toFixed(4), spentMonth: +sp.month.toFixed(4),
+    exceeded: sp.day >= daily || sp.month >= monthly, remaining: Math.max(0, Math.min(daily - sp.day, monthly - sp.month)) };
+}
+
+// ---------- IVT benchmark classifier for synthetic events ----------
+async function classify(env: Env, ev: { ua: string; webdriver: boolean; session_id: string }) {
+  const reasons: string[] = [];
+  if (/headless|k6\/|bot|crawler|spider|playwright|puppeteer/i.test(ev.ua)) reasons.push('ua_automation');
+  if (ev.webdriver) reasons.push('navigator_webdriver');
+  const r = await env.DB.prepare(`SELECT COUNT(*) n FROM synthetic_events WHERE session_id=? AND ts > ?`)
+    .bind(ev.session_id, new Date(Date.now() - 60e3).toISOString()).first<{ n: number }>();
+  if ((r?.n ?? 0) >= 20) reasons.push('session_rate');
+  return { label: reasons.length ? 'ivt' : 'not_flagged', reasons };
+}
+
+// ---------- dispatch ----------
+async function verifyHost(host: string, env: Env) {
+  const t = await env.DB.prepare('SELECT verify_token FROM authorized_targets WHERE host=?').bind(host).first<{ verify_token: string }>();
+  if (!t) return false;
+  try {
+    const scheme = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? 'http' : 'https';
+    const r = await fetch(`${scheme}://${host}/.well-known/adtest-verify.txt`, { redirect: 'manual' });
+    const ok = r.ok && (await r.text()).trim() === t.verify_token;
+    if (ok) await env.DB.prepare('UPDATE authorized_targets SET verified_at=? WHERE host=?').bind(now(), host).run();
+    return ok;
+  } catch { return false; }
+}
+async function createRun(env: Env, campaignId: string, trigger: string) {
+  const c = await env.DB.prepare('SELECT * FROM campaigns WHERE id=?').bind(campaignId).first<any>();
+  if (!c) return { error: 'campaign not found', status: 404 };
+  const b = await budgetState(env);
+  const est = runCost(env, c.mode, c.visits_target, c.duration_s);
+  const id = uid();
+  let status = 'queued', reason: string | null = null;
+  const used = await env.DB.prepare(`SELECT COALESCE(SUM(visits),0) v FROM runs WHERE campaign_id=? AND substr(created_at,1,10)=?`).bind(c.id, today()).first<{ v: number }>();
+  if (b.exceeded || est > b.remaining) { status = 'blocked'; reason = `budget: estimate $${est} > remaining $${b.remaining.toFixed(4)}`; }
+  else if ((used?.v ?? 0) + c.visits_target > c.daily_visit_cap) { status = 'blocked'; reason = 'campaign daily visit cap reached'; }
+  await env.DB.prepare(`INSERT INTO runs (id,campaign_id,status,trigger,ingest_key,created_at,stop_reason) VALUES (?,?,?,?,?,?,?)`)
+    .bind(id, c.id, status, trigger, uid().replace(/-/g, ''), now(), reason).run();
+  if (status === 'queued') await env.JOBS.send({ runId: id });
+  return { id, status, reason, estimate_usd: est };
+}
+const coord = (env: Env) => env.COORDINATOR.get(env.COORDINATOR.idFromName('global'));
+
+// ---------- HTTP ----------
+async function api(req: Request, env: Env, url: URL): Promise<Response> {
+  const p = url.pathname, M = req.method;
+
+  if (p === '/api/login' && M === 'POST') {
+    const { password } = await req.json<any>();
+    if (!env.ADMIN_PASSWORD || !safeEq(String(password ?? ''), env.ADMIN_PASSWORD)) return json({ error: 'invalid credentials' }, 401);
+    return json({ ok: true }, 200, { 'set-cookie': `sid=${await makeSession(env)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=43200` });
+  }
+  if (p === '/api/logout') return json({ ok: true }, 200, { 'set-cookie': 'sid=; Path=/; Max-Age=0' });
+
+  // ----- runner endpoints -----
+  if (p.startsWith('/api/runner/')) {
+    if (!isRunner(req, env)) return json({ error: 'unauthorized' }, 401);
+    const body = M === 'POST' ? await req.json<any>() : {};
+    if (p === '/api/runner/lease') {
+      if ((await budgetState(env)).exceeded) return json({ job: null, reason: 'budget' });
+      const r = await coord(env).fetch('https://do/lease', { method: 'POST', body: JSON.stringify({ runnerId: body.runnerId }) });
+      const { runId } = await r.json<any>(); if (!runId) return json({ job: null });
+      const run = await env.DB.prepare('SELECT r.id, r.ingest_key, c.* FROM runs r JOIN campaigns c ON c.id=r.campaign_id WHERE r.id=?').bind(runId).first<any>();
+      const s = await settings(env);
+      await env.DB.prepare(`UPDATE runs SET status='leased', runner_id=?, started_at=? WHERE id=?`).bind(body.runnerId, now(), runId).run();
+      const host = new URL(run.target_url).host;
+      const auth = await env.DB.prepare('SELECT verify_token FROM authorized_targets WHERE host=?').bind(host).first<any>();
+      return json({ job: { runId, mode: run.mode, target_url: run.target_url, vus: Math.min(run.vus, +s.max_vus),
+        duration_s: run.duration_s, visits_target: Math.min(run.visits_target, +s.max_visits_per_run),
+        profile: JSON.parse(run.profile), ingest_key: run.ingest_key, verify_token: auth?.verify_token ?? null,
+        collector: `${url.origin}/e/event` } });
+    }
+    if (p === '/api/runner/heartbeat') {
+      const run = await env.DB.prepare('SELECT r.*, c.mode FROM runs r JOIN campaigns c ON c.id=r.campaign_id WHERE r.id=?').bind(body.runId).first<any>();
+      if (!run) return json({ stop: true, reason: 'unknown run' });
+      const cost = runCost(env, run.mode, body.visits ?? 0, body.elapsed_s ?? 0);
+      await env.DB.prepare(`UPDATE runs SET status='running', visits=?, cost_usd=? WHERE id=?`).bind(body.visits ?? 0, cost, run.id).run();
+      const b = await budgetState(env);
+      const flag = await (await coord(env).fetch(`https://do/stopflag?run=${run.id}`)).json<any>();
+      if (b.exceeded) return json({ stop: true, reason: `budget limit reached ($${b.spentToday} today / $${b.daily})` });
+      return json({ stop: !!flag.stop, reason: flag.reason ?? null });
+    }
+    if (p === '/api/runner/complete') {
+      const run = await env.DB.prepare('SELECT r.*, c.mode FROM runs r JOIN campaigns c ON c.id=r.campaign_id WHERE r.id=?').bind(body.runId).first<any>();
+      if (!run) return json({ error: 'unknown run' }, 404);
+      const m = body.metrics ?? {};
+      const cost = runCost(env, run.mode, m.visits ?? 0, m.elapsed_s ?? 0);
+      const key = `reports/${run.id}.json`;
+      await env.REPORTS.put(key, JSON.stringify(body), { httpMetadata: { contentType: 'application/json' } });
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE runs SET status=?, finished_at=?, visits=?, http_reqs=?, http_failed=?, p95_ms=?, page_ok=?, page_fail=?,
+          ad_containers_rendered=?, ad_request_failures=?, lcp_p90_ms=?, cost_usd=?, report_key=?, stop_reason=COALESCE(?,stop_reason) WHERE id=?`)
+          .bind(body.status, now(), m.visits ?? 0, m.http_reqs ?? 0, m.http_failed ?? 0, m.p95_ms ?? null, m.page_ok ?? 0, m.page_fail ?? 0,
+            m.ad_containers_rendered ?? 0, m.ad_request_failures ?? 0, m.lcp_p90_ms ?? null, cost, key, body.stop_reason ?? null, run.id),
+        env.DB.prepare(`INSERT INTO costs (date, run_id, category, amount_usd) VALUES (?,?,?,?)`).bind(today(), run.id, `runner_${run.mode}`, cost),
+      ]);
+      return json({ ok: true, cost_usd: cost });
+    }
+    return json({ error: 'not found' }, 404);
+  }
+
+  if (!(await isAdmin(req, env))) return json({ error: 'unauthorized' }, 401);
+
+  // ----- admin endpoints -----
+  if (p === '/api/overview') {
+    const b = await budgetState(env);
+    const runs = await env.DB.prepare(`SELECT status, COUNT(*) n, SUM(visits) v FROM runs GROUP BY status`).all();
+    const synth = await env.DB.prepare(`SELECT type, ivt_label, COUNT(*) n FROM synthetic_events GROUP BY type, ivt_label`).all();
+    const rev = await env.DB.prepare(`SELECT network, SUM(impressions) impressions, SUM(clicks) clicks, SUM(revenue_usd) revenue_usd FROM revenue_reports GROUP BY network`).all();
+    const camp = await env.DB.prepare(`SELECT COUNT(*) n FROM campaigns`).first<any>();
+    return json({ budget: b, runs: runs.results, synthetic: synth.results, real_revenue: rev.results, campaigns: camp.n });
+  }
+  if (p === '/api/campaigns' && M === 'GET') return json((await env.DB.prepare('SELECT * FROM campaigns ORDER BY created_at DESC').all()).results);
+  if (p === '/api/campaigns' && M === 'POST') {
+    const c = await req.json<any>(); const id = uid();
+    const u = new URL(c.target_url); if (!/^https?:$/.test(u.protocol)) return json({ error: 'bad url' }, 400);
+    const t = await env.DB.prepare('SELECT host FROM authorized_targets WHERE host=?').bind(u.host).first();
+    if (!t) return json({ error: `host ${u.host} is not an authorised target` }, 400);
+    await env.DB.prepare(`INSERT INTO campaigns (id,name,target_url,mode,vus,duration_s,visits_target,daily_visit_cap,interval_minutes,profile,enabled,created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,1,?)`).bind(id, c.name, c.target_url, c.mode, +c.vus, +c.duration_s, +c.visits_target, +(c.daily_visit_cap ?? 10000),
+      c.interval_minutes ? +c.interval_minutes : null, JSON.stringify(c.profile ?? {}), now()).run();
+    return json({ id }, 201);
+  }
+  let m: RegExpExecArray | null;
+  if ((m = /^\/api\/campaigns\/([\w-]+)\/run$/.exec(p)) && M === 'POST') { const r = await createRun(env, m[1], 'manual'); return json(r, (r as any).status && typeof (r as any).status === 'number' ? (r as any).status : 200); }
+  if ((m = /^\/api\/campaigns\/([\w-]+)$/.exec(p)) && M === 'PATCH') {
+    const c = await req.json<any>();
+    await env.DB.prepare('UPDATE campaigns SET enabled=COALESCE(?,enabled), interval_minutes=COALESCE(?,interval_minutes) WHERE id=?').bind(c.enabled ?? null, c.interval_minutes ?? null, m[1]).run();
+    return json({ ok: true });
+  }
+  if (p === '/api/runs') return json((await env.DB.prepare(`SELECT r.*, c.name campaign, c.mode FROM runs r JOIN campaigns c ON c.id=r.campaign_id ORDER BY r.created_at DESC LIMIT 200`).all()).results);
+  if ((m = /^\/api\/runs\/([\w-]+)\/stop$/.exec(p)) && M === 'POST') {
+    await coord(env).fetch('https://do/stop', { method: 'POST', body: JSON.stringify({ runId: m[1], reason: 'stopped by operator' }) });
+    await env.DB.prepare(`UPDATE runs SET status='stopped', stop_reason='stopped by operator', finished_at=? WHERE id=? AND status IN ('queued')`).bind(now(), m[1]).run();
+    return json({ ok: true });
+  }
+  if ((m = /^\/api\/runs\/([\w-]+)\/report$/.exec(p))) {
+    const o = await env.REPORTS.get(`reports/${m[1]}.json`); return o ? new Response(o.body, { headers: { 'content-type': 'application/json' } }) : json({ error: 'no report' }, 404);
+  }
+  if ((m = /^\/api\/runs\/([\w-]+)\/events$/.exec(p))) {
+    const r = await env.DB.prepare(`SELECT type, ivt_label, COUNT(*) n FROM synthetic_events WHERE run_id=? GROUP BY type, ivt_label`).bind(m[1]).all();
+    return json(r.results);
+  }
+  if (p === '/api/ivt') {
+    const r = await env.DB.prepare(`SELECT ivt_label, ivt_reasons, COUNT(*) n FROM synthetic_events GROUP BY ivt_label, ivt_reasons ORDER BY n DESC`).all();
+    return json(r.results);
+  }
+  if (p === '/api/targets' && M === 'GET') return json((await env.DB.prepare('SELECT * FROM authorized_targets').all()).results);
+  if (p === '/api/targets' && M === 'POST') {
+    const { host, note } = await req.json<any>(); const token = `adtest-${uid()}`;
+    await env.DB.prepare('INSERT OR REPLACE INTO authorized_targets (host, verify_token, note) VALUES (?,?,?)').bind(host, token, note ?? null).run();
+    return json({ host, verify_token: token, instructions: `Serve this token at https://${host}/.well-known/adtest-verify.txt` });
+  }
+  if ((m = /^\/api\/targets\/([^/]+)\/verify$/.exec(p)) && M === 'POST') return json({ verified: await verifyHost(decodeURIComponent(m[1]), env) });
+  if (p === '/api/integrations') {
+    const rows = (await env.DB.prepare('SELECT network, enabled FROM integrations').all<any>()).results;
+    return json(ADAPTERS.map(a => ({ id: a.id, name: a.name, capabilities: a.capabilities, configFields: a.configFields,
+      canFetch: !!a.fetchDaily, enabled: !!rows.find(r => r.network === a.id)?.enabled })));
+  }
+  if ((m = /^\/api\/integrations\/(\w+)$/.exec(p)) && M === 'PUT') {
+    const b = await req.json<any>();
+    await env.DB.prepare('INSERT OR REPLACE INTO integrations (network, enabled, config) VALUES (?,?,?)').bind(m[1], b.enabled ? 1 : 0, JSON.stringify(b.config ?? {})).run();
+    return json({ ok: true });
+  }
+  if ((m = /^\/api\/integrations\/(\w+)\/import-csv$/.exec(p)) && M === 'POST') {
+    const rows = parseCsv(await req.text()); await saveRevenue(env, m[1], rows, 'csv_import'); return json({ imported: rows.length });
+  }
+  if ((m = /^\/api\/integrations\/(\w+)\/sync$/.exec(p)) && M === 'POST') return json(await syncNetwork(env, m[1]));
+  if (p === '/api/revenue') return json((await env.DB.prepare('SELECT * FROM revenue_reports ORDER BY date DESC LIMIT 400').all()).results);
+  if (p === '/api/costs') {
+    const daily = await env.DB.prepare(`SELECT date, SUM(amount_usd) usd FROM costs GROUP BY date ORDER BY date DESC LIMIT 60`).all();
+    const per1k = await env.DB.prepare(`SELECT c.mode, SUM(r.cost_usd) usd, SUM(r.visits) visits FROM runs r JOIN campaigns c ON c.id=r.campaign_id WHERE r.visits>0 GROUP BY c.mode`).all<any>();
+    return json({ budget: await budgetState(env), daily: daily.results,
+      cost_per_1k: per1k.results.map(r => ({ mode: r.mode, visits: r.visits, usd: r.usd, per_1k_usd: r.visits ? +(r.usd / r.visits * 1000).toFixed(5) : null })) });
+  }
+  if (p === '/api/settings' && M === 'GET') return json(await settings(env));
+  if (p === '/api/settings' && M === 'PUT') {
+    const b = await req.json<Record<string, string>>(); const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run'];
+    await env.DB.batch(Object.entries(b).filter(([k]) => allowed.includes(k)).map(([k, v]) => env.DB.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').bind(k, String(+v))));
+    return json(await settings(env));
+  }
+  return json({ error: 'not found' }, 404);
+}
+
+async function saveRevenue(env: Env, network: string, rows: { date: string; impressions: number; clicks: number; revenue_usd: number }[], source: string) {
+  if (!rows.length) return;
+  await env.DB.batch(rows.map(r => env.DB.prepare('INSERT OR REPLACE INTO revenue_reports VALUES (?,?,?,?,?,?,?)')
+    .bind(network, r.date, r.impressions, r.clicks, r.revenue_usd, source, now())));
+}
+async function syncNetwork(env: Env, network: string) {
+  const a = ADAPTERS.find(x => x.id === network); if (!a?.fetchDaily) return { error: `${network} has no API adapter; use CSV import` };
+  const row = await env.DB.prepare('SELECT config, enabled FROM integrations WHERE network=?').bind(network).first<any>();
+  if (!row?.enabled) return { error: 'integration not enabled' };
+  const end = today(), start = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  const rows = await a.fetchDaily(JSON.parse(row.config), start, end); await saveRevenue(env, network, rows, `${network}_api`);
+  return { imported: rows.length };
+}
+
+async function collector(req: Request, env: Env, url: URL) {
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type' };
+  if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
+  const b = await req.json<any>().catch(() => null);
+  if (!b?.run || !b?.k || !['impression', 'click'].includes(b.type)) return json({ error: 'bad event' }, 400, cors);
+  const run = await env.DB.prepare(`SELECT ingest_key, status FROM runs WHERE id=?`).bind(b.run).first<any>();
+  if (!run || !safeEq(run.ingest_key, String(b.k))) return json({ error: 'bad key' }, 403, cors);
+  const ua = req.headers.get('user-agent') ?? '';
+  const ivt = await classify(env, { ua, webdriver: !!b.webdriver, session_id: String(b.session ?? '') });
+  await env.DB.prepare(`INSERT INTO synthetic_events (run_id,type,placement,session_id,ts,ua,webdriver,ivt_label,ivt_reasons) VALUES (?,?,?,?,?,?,?,?,?)`)
+    .bind(b.run, b.type, String(b.placement ?? ''), String(b.session ?? ''), now(), ua.slice(0, 200), b.webdriver ? 1 : 0, ivt.label, ivt.reasons.join(',')).run();
+  return json({ ok: true, synthetic: true, ivt: ivt.label }, 200, cors);
+}
+
+export default {
+  async fetch(req: Request, env: Env): Promise<Response> {
+    const url = new URL(req.url);
+    try {
+      if (url.pathname.startsWith('/api/')) return await api(req, env, url);
+      if (url.pathname === '/e/event') return await collector(req, env, url);
+      return env.ASSETS.fetch(req);
+    } catch (e: any) { return json({ error: String(e?.message ?? e) }, 500); }
+  },
+  async queue(batch: MessageBatch<{ runId: string }>, env: Env) {
+    for (const msg of batch.messages) {
+      await coord(env).fetch('https://do/enqueue', { method: 'POST', body: JSON.stringify(msg.body) });
+      msg.ack();
+    }
+  },
+  async scheduled(_c: ScheduledController, env: Env) {
+    // 1) schedule due campaigns; 2) expire stale leases; 3) daily revenue sync for enabled API adapters.
+    const due = await env.DB.prepare(`SELECT id FROM campaigns WHERE enabled=1 AND interval_minutes IS NOT NULL AND
+      (last_scheduled_at IS NULL OR datetime(last_scheduled_at, '+' || interval_minutes || ' minutes') <= datetime('now'))`).all<{ id: string }>();
+    for (const c of due.results) {
+      await createRun(env, c.id, 'schedule');
+      await env.DB.prepare('UPDATE campaigns SET last_scheduled_at=? WHERE id=?').bind(now().replace('T', ' ').slice(0, 19), c.id).run();
+    }
+    await env.DB.prepare(`UPDATE runs SET status='failed', stop_reason='runner lease expired', finished_at=? WHERE status IN ('leased','running')
+      AND started_at < ?`).bind(now(), new Date(Date.now() - 3 * 3600e3).toISOString()).run();
+    if (new Date().getUTCHours() === 3 && new Date().getUTCMinutes() < 5)
+      for (const a of (await env.DB.prepare('SELECT network FROM integrations WHERE enabled=1').all<any>()).results)
+        await syncNetwork(env, a.network).catch(() => {});
+  },
+};

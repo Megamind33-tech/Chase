@@ -1,0 +1,46 @@
+name = "adtest-control-plane"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/e/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "adtest"
+database_id = "REPLACE_WITH_D1_ID"   # wrangler d1 create adtest
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "REPORTS"
+bucket_name = "adtest-reports"
+
+[[queues.producers]]
+binding = "JOBS"
+queue = "adtest-jobs"
+
+[[queues.consumers]]
+queue = "adtest-jobs"
+max_batch_size = 10
+max_batch_timeout = 2
+
+[[durable_objects.bindings]]
+name = "COORDINATOR"
+class_name = "RunCoordinator"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RunCoordinator"]
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[vars]
+# Cost model (USD). Adjust to your runner host pricing.
+RUNNER_COST_PER_HOUR_USD = "0.05"
+COST_PER_1K_HTTP_VISITS_USD = "0.002"
+COST_PER_1K_BROWSER_VISITS_USD = "0.08"
+# Secrets (set with `wrangler secret put`): ADMIN_PASSWORD, SESSION_SECRET, RUNNER_TOKEN

@@ -1,0 +1,3 @@
+ADMIN_PASSWORD=dev-password
+SESSION_SECRET=dev-session-secret-change-me
+RUNNER_TOKEN=dev-runner-token
