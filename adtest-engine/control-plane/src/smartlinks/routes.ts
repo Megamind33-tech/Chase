@@ -28,8 +28,9 @@ export async function smartlinkApi(req: Request, env: any, p: string): Promise<R
     const b = await req.json<any>();
     if (b.interval_minutes != null && !INTERVALS.includes(+b.interval_minutes)) return json({ error: 'bad interval' }, 400);
     await env.DB.prepare(`UPDATE smartlinks SET enabled=COALESCE(?,enabled), interval_minutes=COALESCE(?,interval_minutes), campaign=COALESCE(?,campaign),
-      labels=COALESCE(?,labels), notes=COALESCE(?,notes), owner=COALESCE(?,owner), network=COALESCE(?,network) WHERE id=?`)
-      .bind(b.enabled == null ? null : b.enabled ? 1 : 0, b.interval_minutes ?? null, b.campaign ?? null, b.labels?.join?.(',') ?? b.labels ?? null, b.notes ?? null, b.owner ?? null, b.network ?? null, m[1]).run();
+      labels=COALESCE(?,labels), notes=COALESCE(?,notes), owner=COALESCE(?,owner), network=COALESCE(?,network),
+      probe_interval_minutes=CASE WHEN ? THEN ? ELSE probe_interval_minutes END WHERE id=?`)
+      .bind(b.enabled == null ? null : b.enabled ? 1 : 0, b.interval_minutes ?? null, b.campaign ?? null, b.labels?.join?.(',') ?? b.labels ?? null, b.notes ?? null, b.owner ?? null, b.network ?? null, 'probe_interval_minutes' in b ? 1 : 0, b.probe_interval_minutes ?? null, m[1]).run();
     return json({ ok: true });
   }
   if ((m = /^\/api\/smartlinks\/([\w-]+)$/.exec(p)) && M === 'DELETE') { await env.DB.prepare('UPDATE smartlinks SET enabled=0 WHERE id=?').bind(m[1]).run(); return json({ ok: true, note: 'disabled; history kept' }); }

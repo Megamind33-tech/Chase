@@ -1,0 +1,19 @@
+<!doctype html><meta charset=utf-8><title>Smartlink probe report</title><style>body{font:14px system-ui;max-width:1000px;margin:24px auto;color:#1b2333}table{border-collapse:collapse;width:100%;margin:8px 0 20px}td,th{border-bottom:1px solid #e3e7ee;padding:6px;text-align:left;font-size:13px;overflow-wrap:anywhere}h2{margin-top:28px;font-size:16px}.k{display:inline-block;margin:0 18px 8px 0}.k b{display:block;font-size:20px}</style>
+<h1>Smartlink probe — ok</h1><p>http://127.0.0.1:8792/sl/abc → <b>http://localhost:8792/landing</b> (200)<br>2026-12-16T03:01:29.854Z · runner:unspecified · AdTestEngine-BrowserProbe/1.0 (+automated monitoring)</p>
+<div><span class=k>Total<b>2648 ms</b></span><span class=k>Hops<b>4</b></span><span class=k>JS navigations<b>1</b></span><span class=k>LCP<b>104 ms</b></span><span class=k>Cookies<b>4</b></span><span class=k>Blocked<b>2</b></span></div>
+<h2>Redirect chain (mitmproxy)</h2><table><tr><th>n</th><th>status</th><th>kind</th><th>latency_ms</th><th>url</th></tr><tr><td>0</td><td>302</td><td>http</td><td>4</td><td>http://127.0.0.1:8792/sl/abc</td></tr><tr><td>1</td><td>302</td><td>http</td><td>1</td><td>http://127.0.0.1:8792/trk?c=1</td></tr><tr><td>2</td><td>200</td><td>browser_navigation</td><td>3</td><td>http://localhost:8792/gate</td></tr><tr><td>3</td><td>200</td><td>final</td><td>2</td><td>http://localhost:8792/landing</td></tr></table>
+<h2>Cookies</h2><table><tr><th>name</th><th>domain</th><th>party</th><th>secure</th><th>httpOnly</th><th>sameSite</th><th>session</th></tr><tr><td>sl_click</td><td>127.0.0.1</td><td>third</td><td>false</td><td>true</td><td>Lax</td><td>true</td></tr><tr><td>landing_sid</td><td>localhost</td><td>first</td><td>false</td><td>false</td><td>Lax</td><td>true</td></tr><tr><td>tracking</td><td>localhost</td><td>first</td><td>false</td><td>false</td><td>Lax</td><td>false</td></tr><tr><td>fp_pref</td><td>localhost</td><td>first</td><td>false</td><td>false</td><td>Lax</td><td>true</td></tr></table>
+<h2>Consent</h2><pre>{
+ &quot;tcf_api&quot;: true,
+ &quot;gpp_api&quot;: false,
+ &quot;onetrust&quot;: false,
+ &quot;cookiebot&quot;: false,
+ &quot;didomi&quot;: false,
+ &quot;quantcast&quot;: false,
+ &quot;usercentrics&quot;: false,
+ &quot;generic_banner&quot;: true,
+ &quot;cmp_detected&quot;: true,
+ &quot;cookies_set_without_interaction&quot;: 4,
+ &quot;note&quot;: &quot;Passive analysis only: the probe never clicks consent dialogs.&quot;
+}</pre><h2>Storage</h2><pre>{&quot;localStorage&quot;:[&quot;gate_seen&quot;],&quot;sessionStorage&quot;:[&quot;sess&quot;]}</pre>
+<h2>Blocked by policy</h2><table><tr><th>host</th><th>reason</th></tr><tr><td>pagead2.googlesyndication.com</td><td>ad_or_beacon_host</td></tr><tr><td>googleads.g.doubleclick.net</td><td>ad_or_beacon_host</td></tr></table><h2>Artifacts</h2><p>network.har · flows.jsonl · trace.zip · final.png</p><img src="final.png" style="max-width:100%;border:1px solid #ddd">

@@ -1,5 +1,6 @@
 import { ADAPTERS, parseCsv } from './adapters/registry';
 import { encryptJson, decryptJson } from './secrets';
+import { probeRunnerApi, probeAdminApi } from './smartlinks/probes';
 import { smartlinkApi, checkLink, scheduleDue, reportingDiscrepancies } from './smartlinks/routes';
 export { RunCoordinator } from './coordinator';
 
@@ -106,6 +107,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   // ----- runner endpoints -----
   if (p.startsWith('/api/runner/')) {
     if (!isRunner(req, env)) return json({ error: 'unauthorized' }, 401);
+    if (p.startsWith('/api/runner/probe-')) { const r = await probeRunnerApi(req, env, p); if (r) return r; }
     const body = M === 'POST' ? await req.json<any>() : {};
     if (p === '/api/runner/lease') {
       if ((await budgetState(env)).exceeded) return json({ job: null, reason: 'budget' });
@@ -153,7 +155,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (!(await isAdmin(req, env))) return json({ error: 'unauthorized' }, 401);
 
   // ----- admin endpoints -----
-  if (p.startsWith('/api/smartlinks') || p.startsWith('/api/alerts/')) { const r = await smartlinkApi(req, env, p); if (r) return r; }
+  if (p.startsWith('/api/smartlinks') || p.startsWith('/api/alerts/')) { const r = (await probeAdminApi(req, env, p)) ?? (await smartlinkApi(req, env, p)); if (r) return r; }
   if (p === '/api/overview') {
     const b = await budgetState(env);
     const runs = await env.DB.prepare(`SELECT status, COUNT(*) n, SUM(visits) v FROM runs GROUP BY status`).all();

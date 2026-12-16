@@ -1,0 +1,20 @@
+{
+  "name": "adtest-browser-probe",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "probe": "node probe.mjs probe",
+    "worker": "node probe.mjs worker",
+    "discover": "node discover.mjs",
+    "test": "node test/probe-e2e.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "crawlee": "^4.0.1",
+    "playwright": "^1.63.0"
+  },
+  "private": true,
+  "type": "module"
+}
