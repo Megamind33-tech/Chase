@@ -77,7 +77,7 @@ Add these repository Actions secrets:
 - `ADTEST_CONTROL_PLANE_URL`: deployed Cloudflare Worker URL.
 - `ADTEST_RUNNER_TOKEN`: same value as the Worker `RUNNER_TOKEN` secret.
 
-Set the repository Actions variable `ADTEST_DEPLOY_RUNNERS=true` to deploy automatically after changes to the runner deployment files are merged to `main`. The workflow deploys k6 and browser-probe runners in `jnb iad lhr fra sin`; it requires the three secrets listed above. Keep `ADTEST_DEPLOY_RUNNERS` unset/false until the Fly token and Cloudflare runner credentials are configured. Set `K6_MITM=1` only for diagnostic HAR capture; leave it at `0` for normal performance runs. The local Fly command below is also available.
+Set the repository Actions variable `ADTEST_DEPLOY_RUNNERS=true` to deploy automatically after changes to the runner deployment files are merged to `main`. The workflow deploys k6 and browser-probe runners in `sjc iad lhr fra sin nrt`; it requires the three secrets listed above. Keep `ADTEST_DEPLOY_RUNNERS` unset/false until the Fly token and Cloudflare runner credentials are configured. Set `K6_MITM=1` only for diagnostic HAR capture; leave it at `0` for normal performance runs. The script validates every requested region against `fly platform regions` before deploying. Johannesburg (`jnb`) can be added manually while Fly still lists it, but Fly announced that JNB workloads will be consolidated into Frankfurt beginning February 2027. The local Fly command below is also available.
 
 The same deployment can be run locally with `flyctl` authenticated:
 
