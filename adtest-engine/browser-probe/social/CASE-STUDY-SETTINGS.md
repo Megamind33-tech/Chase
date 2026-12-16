@@ -38,8 +38,8 @@ npm run social:compare
 
 The comparison has three arms:
 - OFF: baseline browser configuration and persistent context.
-- ON: generated desktop Chromium profile and persistent context, isolating profile application.
-- UNIQUE: distinct generated desktop Chromium profile and fresh isolated context per visit. Session continuity is not applicable to this arm.
+- ON: engine/OS-matched generated profile and persistent context for each supported browser configuration, isolating profile application.
+- UNIQUE: distinct engine/OS-matched generated profile and fresh isolated context per visit. Session continuity is not applicable to this arm.
 
 The proof checks live profile application, automation visibility, cookie persistence, unique profile IDs, and context isolation. A passing UI toggle alone is not proof that the browser applied the setting.
 
