@@ -19,7 +19,7 @@ const resolve = src => /^https?:/.test(src) ? src : src.startsWith('/') ? ORIGIN
 export const options = {
   scenarios: { visits: { executor: 'shared-iterations', vus: job.vus, iterations: job.visits_target, maxDuration: `${job.duration_s}s` } },
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'max'],
-  userAgent: `AdTestEngine-k6/1.0 (synthetic; +run ${job.runId})`,
+  userAgent: `AdTestEngine-k6/1.0 (synthetic)`,
 };
 
 function withLab(url) {
