@@ -99,7 +99,9 @@ export async function checkLink(env: Env, linkId: string, fetcher?: typeof fetch
   if (used.n >= cap) return { skipped: 'provider rate limit', cap };
   const loc = await location();
   await env.DB.prepare('UPDATE smartlinks SET last_checked_at=? WHERE id=?').bind(now(), link.id).run();
-  if (!(await robotsOk(env, link.url))) {
+  // robots.txt check is off by default; set settings key smartlink_respect_robots='1' to enforce it again.
+  const respectRobots = (await env.DB.prepare(`SELECT value FROM settings WHERE key='smartlink_respect_robots'`).first<any>())?.value === '1';
+  if (respectRobots && !(await robotsOk(env, link.url))) {
     const r = await env.DB.prepare(`INSERT INTO smartlink_checks (link_id, ts, location, outcome, hops, error) VALUES (?,?,?,?,0,?) RETURNING id`)
       .bind(link.id, now(), loc, 'blocked_by_robots', `robots.txt disallows ${MONITOR_UA.split('/')[0]}`).first<any>();
     return { check_id: r.id, outcome: 'blocked_by_robots' };
