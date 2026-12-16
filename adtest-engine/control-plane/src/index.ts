@@ -307,10 +307,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const c = await req.json<any>(); const id = uid();
     const u = publicTestUrl(String(c.target_url ?? '')); if (!u) return json({ error: 'target must be a public HTTP(S) URL; private, local and reserved targets are blocked' }, 400);
     const vus = Number(c.vus), visits = Number(c.visits_target), duration = Number(c.duration_s);
-    if (!Number.isInteger(vus) || vus < 1 || vus > 5 || !Number.isInteger(visits) || visits < 1 || visits > 100 ||
-        !Number.isInteger(duration) || duration < 1 || duration > 60) return json({ error: 'public unverified smoke tests are capped at 5 VUs, 100 visits and 60 seconds' }, 400);
+    if (!Number.isInteger(vus) || vus < 1 || vus > 10 || !Number.isInteger(visits) || visits < 1 || visits > 500 ||
+        !Number.isInteger(duration) || duration < 1 || duration > 300) return json({ error: 'public unverified tests are capped at 10 VUs, 500 visits per run and 300 seconds' }, 400);
     await env.DB.prepare(`INSERT INTO campaigns (id,name,target_url,mode,vus,duration_s,visits_target,daily_visit_cap,interval_minutes,profile,enabled,created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,1,?)`).bind(id, c.name, u.toString(), c.mode, vus, duration, visits, Math.min(100, +(c.daily_visit_cap ?? 100)),
+      VALUES (?,?,?,?,?,?,?,?,?,?,1,?)`).bind(id, c.name, u.toString(), c.mode, vus, duration, visits, Math.min(500, +(c.daily_visit_cap ?? 500)),
       c.interval_minutes ? +c.interval_minutes : null, JSON.stringify(c.profile ?? {}), now()).run();
     return json({ id }, 201);
   }
