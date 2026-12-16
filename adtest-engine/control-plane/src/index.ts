@@ -235,7 +235,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const scope = input.scope ?? {}, journey = input.journey ?? {};
     const origins = Array.isArray(scope.allowed_origins) ? scope.allowed_origins : [];
     const limits = scope.limits ?? {};
-    if (scope.authorised !== true || !scope.authorization_ref || !scope.expires_at || Date.parse(scope.expires_at) <= Date.now()) return json({ error: 'valid written authorisation reference and future expiry are required' }, 400);
+    if (scope.authorised !== true || !scope.authorization_ref || !scope.expires_at || !Number.isFinite(Date.parse(scope.expires_at)) || Date.parse(scope.expires_at) <= Date.now()) return json({ error: 'valid written authorisation reference and future expiry are required' }, 400);
     if (!origins.length || origins.length > 20 || new Set(origins).size !== origins.length) return json({ error: 'allowed_origins must contain 1..20 unique exact origins' }, 400);
     for (const raw of origins) {
       let u: URL;
@@ -258,7 +258,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       }
       if (['click','fill','select','check','assertText','assertVisible'].includes(step.action) && !step.selector) return json({ error: `selector required at step ${i+1}` }, 400);
     }
-    if (journey.create_test_account === true && limits.max_accounts < 1) return json({ error: 'scope does not permit test account creation' }, 400);
+    if (journey.create_test_account === true && limits.max_accounts < 1) return json({ error: 'scope does not permit test account creation' }, 400);\n    if (journey.verify_email === true && journey.create_test_account !== true) return json({ error: 'verify_email requires an authorised test account' }, 400);
     const id = uid();
     await env.DB.prepare("INSERT INTO autonomous_runs (id,scope_json,journey_json,status,created_at) VALUES (?,?,?,'queued',?)")
       .bind(id, JSON.stringify({ ...scope, allowed_origins: origins }), JSON.stringify(journey), now()).run();
