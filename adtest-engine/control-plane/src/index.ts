@@ -302,10 +302,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const result = await reconcile(env, { network: m[1], days: 180 });
     const row = result.rows.find(x => x.date === m![2]);
     if (!row?.evidence_receipt) return json({ error: 'evidence receipt not found' }, 404);
-    const filename = \`chase-receipt-\${m[1]}-\${m[2]}.json\`;
+    const filename = `chase-receipt-${m[1]}-${m[2]}.json`;
     return new Response(JSON.stringify(row.evidence_receipt, null, 2), { headers: {
       'content-type': 'application/json; charset=utf-8',
-      'content-disposition': \`attachment; filename="\${filename}"\`,
+      'content-disposition': `attachment; filename="${filename}"`,
       'cache-control': 'no-store',
     } });
   }
