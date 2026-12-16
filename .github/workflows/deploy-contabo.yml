@@ -1,0 +1,85 @@
+name: Deploy to Contabo
+
+# Copies the browser-probe runner to a Contabo VPS over SSH and runs bootstrap.sh.
+# Required repository secrets:
+#   CONTABO_HOST          VPS public IP or hostname
+#   CONTABO_USER          SSH user (root, or a sudo user with passwordless sudo)
+#   CONTABO_SSH_KEY       private key whose public key is in the VPS authorized_keys
+#   CONTABO_KNOWN_HOSTS   output of: ssh-keyscan -H <host>
+#   CONTROL_PLANE_URL, RUNNER_TOKEN, RUNNER_REGION   written to .env on the VPS
+# Optional secret: CONTABO_PORT (default 22)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "adtest-engine/browser-probe/**"
+      - "adtest-engine/deploy/contabo/**"
+      - ".github/workflows/deploy-contabo.yml"
+
+concurrency:
+  group: deploy-contabo
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: contabo
+    env:
+      REMOTE_DIR: /opt/chase/adtest-engine
+      PORT: ${{ secrets.CONTABO_PORT || '22' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.CONTABO_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "${{ secrets.CONTABO_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<CFG
+          Host contabo
+            HostName ${{ secrets.CONTABO_HOST }}
+            User ${{ secrets.CONTABO_USER }}
+            Port ${PORT}
+            IdentityFile ~/.ssh/id_deploy
+            StrictHostKeyChecking yes
+          CFG
+
+      - name: Write .env
+        env:
+          CONTROL_PLANE_URL: ${{ secrets.CONTROL_PLANE_URL }}
+          RUNNER_TOKEN: ${{ secrets.RUNNER_TOKEN }}
+          RUNNER_REGION: ${{ secrets.RUNNER_REGION }}
+        run: |
+          for v in CONTROL_PLANE_URL RUNNER_TOKEN RUNNER_REGION; do
+            [ -n "${!v}" ] || { echo "missing secret $v" >&2; exit 1; }
+          done
+          umask 077
+          printf 'CONTROL_PLANE_URL=%s\nRUNNER_TOKEN=%s\nRUNNER_REGION=%s\n' \
+            "$CONTROL_PLANE_URL" "$RUNNER_TOKEN" "$RUNNER_REGION" > runner.env
+
+      - name: Copy files
+        run: |
+          SUDO=""; [ "${{ secrets.CONTABO_USER }}" = root ] || SUDO="sudo"
+          ssh contabo "$SUDO mkdir -p $REMOTE_DIR/deploy && $SUDO chown -R \$(id -un) $REMOTE_DIR"
+          rsync -az --delete -e ssh adtest-engine/browser-probe/ contabo:$REMOTE_DIR/browser-probe/
+          rsync -az --delete --exclude .env -e ssh adtest-engine/deploy/contabo/ contabo:$REMOTE_DIR/deploy/contabo/
+          scp runner.env contabo:$REMOTE_DIR/deploy/contabo/.env
+          ssh contabo "chmod 600 $REMOTE_DIR/deploy/contabo/.env"
+
+      - name: Run bootstrap
+        run: |
+          SUDO=""; [ "${{ secrets.CONTABO_USER }}" = root ] || SUDO="sudo"
+          ssh contabo "cd $REMOTE_DIR/deploy/contabo && chmod +x bootstrap.sh && $SUDO ./bootstrap.sh"
+
+      - name: Show runner logs
+        run: ssh contabo "cd $REMOTE_DIR/deploy/contabo && sleep 10 && sudo -n docker compose logs --tail 50 probe || docker compose logs --tail 50 probe"
+
+      - name: Clean up
+        if: always()
+        run: rm -f ~/.ssh/id_deploy runner.env
