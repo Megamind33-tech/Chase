@@ -85,7 +85,7 @@ const V = {
           <label>Unique fingerprint per visit
             <select name="unique_fingerprint_per_visit">
               <option value="0" ${s.unique_fingerprint_per_visit === '0' ? 'selected' : ''}>OFF — reuse the configured profile</option>
-              <option value="1" ${s.unique_fingerprint_per_visit === '1' ? 'selected' : ''}>ON — generate a fresh profile and isolated context</option>
+              <option value="1" ${s.unique_fingerprint_per_visit === '1' ? 'selected' : ''}>ON — fresh profile and isolated context (requires Injector ON)</option>
             </select>
           </label>
           <button>Save browser experiment settings</button>
