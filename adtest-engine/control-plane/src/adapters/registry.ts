@@ -1,4 +1,5 @@
 import type { NetworkAdapter, DailyStat } from './types';
+import { admanager } from './admanager';
 
 const ymd = (d: string) => { const [y, m, day] = d.split('-'); return { y, m: String(+m), d: String(+day) }; };
 
@@ -29,9 +30,7 @@ const stub = (id: string, name: string, caps: NetworkAdapter['capabilities'], fi
 
 export const ADAPTERS: NetworkAdapter[] = [
   adsense,
-  stub('admanager', 'Google Ad Manager', { reportingApi: 'verified', auth: 'Service account added to the network',
-    testEnvironment: 'Test network / test line items; Ad Manager forbids artificial inflation.',
-    notes: 'ReportService (SOAP) or Ad Manager API (REST). Adapter pending: run report job, poll, download CSV. Use CSV import meanwhile.' }, ['network_code', 'service_account_json']),
+  admanager,
   stub('monetag', 'Monetag', { reportingApi: 'unverified', auth: 'Publisher API token (per dashboard)',
     testEnvironment: 'None documented publicly.', notes: 'Statistics API existence/shape must be confirmed with the account manager before wiring. Use CSV import.' }, ['api_token']),
   stub('ezoic', 'Ezoic', { reportingApi: 'none', auth: 'n/a',

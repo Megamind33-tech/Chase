@@ -110,7 +110,7 @@ API status honestly:
 | Network | Reporting API | Status in code |
 |---|---|---|
 | Google AdSense | AdSense Management API v2 `reports:generate` (OAuth) | Implemented; not yet exercised against a live account |
-| Google Ad Manager | ReportService (SOAP) / Ad Manager API | Declared; CSV import until the job-based adapter is built |
+| Google Ad Manager | Ad Manager API v1 (REST): `reports.create` → `:run` → `operations.get` → `:fetchRows`, service-account JWT | Implemented (`adapters/admanager.ts`); passes the contract test against a mock of the documented API; **not yet run against a live network** |
 | Monetag | Not publicly verified | CSV import; confirm the API with the account manager |
 | Ezoic | No public reporting API identified | CSV import |
 | PropellerAds | Not publicly verified | CSV import |
@@ -125,13 +125,27 @@ Every lab event is known bot traffic, so the detection rate is the share of our 
 traffic the classifier catches. To benchmark detection, add evasive browser profiles. This
 measures *our* classifier and must never be used to tune evasion against a network.
 
+### 2.5 Integration credentials, status and history
+- Credentials are encrypted with AES-256-GCM (`CREDENTIALS_KEY` secret) before they are written
+  to D1. Saves are merged so you can toggle a network without re-sending secrets. The API never
+  returns credentials.
+- `integrations.status` is one of `not_configured | configured | ok | error`. It is stored with
+  `last_sync_at`, `last_success_at` and `last_error`. Every API sync and CSV import writes a row to
+  `integration_syncs` (rows, date range, error). The dashboard shows this history.
+- Ad Manager revenue (`AD_SERVER_CPM_AND_CPC_REVENUE`, in micros) is stored in the **network's
+  currency**, and `revenue_reports.currency` records it. Nothing is converted. The Overview
+  refuses to add up different currencies.
+- Ad Manager setup: create a service account in Google Cloud, enable the Ad Manager API, add the
+  service-account email as an API user in Ad Manager (Admin → Global settings → API access),
+  then paste `network_code`, the key JSON and the network currency into Network integrations.
+
 ## 3. Proof-of-concept results
 See `docs/POC-RESULTS.md`.
 
 ## 4. Not yet done / next steps
 - Deploy to a real Cloudflare account: create D1, R2 and the Queue, set secrets, then `wrangler deploy`.
 - Deploy runners in one or more regions (Fly.io, Hetzner, ECS, …) from `runner/Dockerfile`.
-- Ad Manager job-based report adapter. Reporting reconciliation view: lab-tag impressions vs
+- Live verification of the Ad Manager and AdSense adapters with real accounts. Reporting reconciliation view: lab-tag impressions vs
   network-reported impressions on real staging units with `adtest` mode.
 - Multi-user auth (Cloudflare Access recommended in front of the Worker), audit log.
 - Per-runner-host cost import (actual cloud bills) to replace the rate model.

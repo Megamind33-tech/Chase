@@ -21,7 +21,7 @@ cd control-plane && npm i
 npx wrangler d1 create adtest            # put the id into wrangler.toml
 npx wrangler r2 bucket create adtest-reports
 npx wrangler queues create adtest-jobs
-for s in ADMIN_PASSWORD SESSION_SECRET RUNNER_TOKEN; do npx wrangler secret put $s; done
+for s in ADMIN_PASSWORD SESSION_SECRET RUNNER_TOKEN CREDENTIALS_KEY; do npx wrangler secret put $s; done
 npm run db:migrate && npm run deploy
 ```
 Runner: `docker build -f runner/Dockerfile -t adtest-runner .` and run it with

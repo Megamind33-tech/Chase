@@ -1,3 +1,4 @@
 ADMIN_PASSWORD=dev-password
 SESSION_SECRET=dev-session-secret-change-me
 RUNNER_TOKEN=dev-runner-token
+CREDENTIALS_KEY=generate-with-openssl-rand-base64-32

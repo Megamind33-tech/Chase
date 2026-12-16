@@ -14,6 +14,8 @@ verified via `/.well-known/adtest-verify.txt`). Not yet deployed to a Cloudflare
 | Auth | Playwright | wrong password rejected; all 10 dashboard views load with session cookie, API returns 401 without it |
 | IVT lab | — | 100% of synthetic events flagged (`ua_automation`) — expected; the browser run is the more interesting baseline for future evasive-profile benchmarks |
 
+| Ad Manager adapter contract | `control-plane/test/admanager-contract.sh` | **9/9 pass**. The mock checks the RS256 service-account JWT and the report definition. Run: 3 rows over 2 pages; micros converted; credentials encrypted in D1 and absent from API responses; a 403 is recorded as status `error` with `last_success_at` kept; sync history holds 1 ok + 1 failed. Mock only; no live network tested |
+
 Screenshots: `docs/dash-*.png`.
 
 Reproduce:

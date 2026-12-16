@@ -1,9 +1,10 @@
 import { ADAPTERS, parseCsv } from './adapters/registry';
+import { encryptJson, decryptJson } from './secrets';
 export { RunCoordinator } from './coordinator';
 
 export interface Env {
   DB: D1Database; REPORTS: R2Bucket; JOBS: Queue<{ runId: string }>; COORDINATOR: DurableObjectNamespace; ASSETS: Fetcher;
-  ADMIN_PASSWORD: string; SESSION_SECRET: string; RUNNER_TOKEN: string;
+  ADMIN_PASSWORD: string; SESSION_SECRET: string; RUNNER_TOKEN: string; CREDENTIALS_KEY: string;
   RUNNER_COST_PER_HOUR_USD: string; COST_PER_1K_HTTP_VISITS_USD: string; COST_PER_1K_BROWSER_VISITS_USD: string;
 }
 
@@ -155,7 +156,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const b = await budgetState(env);
     const runs = await env.DB.prepare(`SELECT status, COUNT(*) n, SUM(visits) v FROM runs GROUP BY status`).all();
     const synth = await env.DB.prepare(`SELECT type, ivt_label, COUNT(*) n FROM synthetic_events GROUP BY type, ivt_label`).all();
-    const rev = await env.DB.prepare(`SELECT network, SUM(impressions) impressions, SUM(clicks) clicks, SUM(revenue_usd) revenue_usd FROM revenue_reports GROUP BY network`).all();
+    const rev = await env.DB.prepare(`SELECT network, currency, SUM(impressions) impressions, SUM(clicks) clicks, SUM(revenue_usd) revenue_usd FROM revenue_reports GROUP BY network, currency`).all();
     const camp = await env.DB.prepare(`SELECT COUNT(*) n FROM campaigns`).first<any>();
     return json({ budget: b, runs: runs.results, synthetic: synth.results, real_revenue: rev.results, campaigns: camp.n });
   }
@@ -202,19 +203,40 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if ((m = /^\/api\/targets\/([^/]+)\/verify$/.exec(p)) && M === 'POST') return json({ verified: await verifyHost(decodeURIComponent(m[1]), env) });
   if (p === '/api/integrations') {
-    const rows = (await env.DB.prepare('SELECT network, enabled FROM integrations').all<any>()).results;
-    return json(ADAPTERS.map(a => ({ id: a.id, name: a.name, capabilities: a.capabilities, configFields: a.configFields,
-      canFetch: !!a.fetchDaily, enabled: !!rows.find(r => r.network === a.id)?.enabled })));
+    const rows = (await env.DB.prepare('SELECT network, enabled, status, last_sync_at, last_success_at, last_error, config FROM integrations').all<any>()).results;
+    return json(ADAPTERS.map(a => { const r = rows.find(x => x.network === a.id);
+      return { id: a.id, name: a.name, capabilities: a.capabilities, configFields: a.configFields, canFetch: !!a.fetchDaily,
+        enabled: !!r?.enabled, status: r?.status ?? 'not_configured', configured: !!r && r.config !== '{}',
+        last_sync_at: r?.last_sync_at ?? null, last_success_at: r?.last_success_at ?? null, last_error: r?.last_error ?? null }; }));
   }
   if ((m = /^\/api\/integrations\/(\w+)$/.exec(p)) && M === 'PUT') {
+    const a = ADAPTERS.find(x => x.id === m![1]); if (!a) return json({ error: 'unknown network' }, 404);
     const b = await req.json<any>();
-    await env.DB.prepare('INSERT OR REPLACE INTO integrations (network, enabled, config) VALUES (?,?,?)').bind(m[1], b.enabled ? 1 : 0, JSON.stringify(b.config ?? {})).run();
-    return json({ ok: true });
+    const existing = await env.DB.prepare('SELECT config FROM integrations WHERE network=?').bind(a.id).first<any>();
+    // Merge so the UI can toggle `enabled` without re-sending secrets. Only declared fields are kept.
+    const prev = existing ? await decryptJson(env.CREDENTIALS_KEY, existing.config) : {};
+    const cfg: Record<string, string> = { ...prev };
+    for (const [k, v] of Object.entries(b.config ?? {})) if (a.configFields.includes(k) || k === 'api_base' || k === 'token_url') if (v !== '' && v != null) cfg[k] = String(v);
+    const configured = a.configFields.filter(f => f !== 'currency').every(f => cfg[f]);
+    await env.DB.prepare(`INSERT INTO integrations (network, enabled, config, status) VALUES (?,?,?,?)
+      ON CONFLICT(network) DO UPDATE SET enabled=excluded.enabled, config=excluded.config,
+      status=CASE WHEN integrations.status IN ('ok','error') AND ? THEN integrations.status ELSE excluded.status END`)
+      .bind(a.id, b.enabled ? 1 : 0, await encryptJson(env.CREDENTIALS_KEY, cfg), configured ? 'configured' : 'not_configured', configured ? 1 : 0).run();
+    return json({ ok: true, configured });
   }
   if ((m = /^\/api\/integrations\/(\w+)\/import-csv$/.exec(p)) && M === 'POST') {
-    const rows = parseCsv(await req.text()); await saveRevenue(env, m[1], rows, 'csv_import'); return json({ imported: rows.length });
+    const net = m[1]; if (!ADAPTERS.find(x => x.id === net)) return json({ error: 'unknown network' }, 404);
+    const started = now();
+    try { const rows = parseCsv(await req.text()); await saveRevenue(env, net, rows, 'csv_import');
+      await logSync(env, net, 'csv', started, true, rows.length, rows[0]?.date, rows.at(-1)?.date, null); return json({ imported: rows.length }); }
+    catch (e: any) { await logSync(env, net, 'csv', started, false, 0, null, null, e.message); return json({ error: e.message }, 400); }
   }
-  if ((m = /^\/api\/integrations\/(\w+)\/sync$/.exec(p)) && M === 'POST') return json(await syncNetwork(env, m[1]));
+  if ((m = /^\/api\/integrations\/(\w+)\/sync$/.exec(p)) && M === 'POST') {
+    const b = await req.json<any>().catch(() => ({}));
+    const r = await syncNetwork(env, m[1], b.start, b.end); return json(r, 'error' in r ? 502 : 200);
+  }
+  if ((m = /^\/api\/integrations\/(\w+)\/history$/.exec(p)))
+    return json((await env.DB.prepare('SELECT * FROM integration_syncs WHERE network=? ORDER BY id DESC LIMIT 50').bind(m[1]).all()).results);
   if (p === '/api/revenue') return json((await env.DB.prepare('SELECT * FROM revenue_reports ORDER BY date DESC LIMIT 400').all()).results);
   if (p === '/api/costs') {
     const daily = await env.DB.prepare(`SELECT date, SUM(amount_usd) usd FROM costs GROUP BY date ORDER BY date DESC LIMIT 60`).all();
@@ -231,18 +253,38 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   return json({ error: 'not found' }, 404);
 }
 
-async function saveRevenue(env: Env, network: string, rows: { date: string; impressions: number; clicks: number; revenue_usd: number }[], source: string) {
+async function saveRevenue(env: Env, network: string, rows: { date: string; impressions: number; clicks: number; revenue_usd: number; currency?: string }[], source: string) {
   if (!rows.length) return;
-  await env.DB.batch(rows.map(r => env.DB.prepare('INSERT OR REPLACE INTO revenue_reports VALUES (?,?,?,?,?,?,?)')
-    .bind(network, r.date, r.impressions, r.clicks, r.revenue_usd, source, now())));
+  await env.DB.batch(rows.map(r => env.DB.prepare(`INSERT OR REPLACE INTO revenue_reports (network,date,impressions,clicks,revenue_usd,source,imported_at,currency) VALUES (?,?,?,?,?,?,?,?)`)
+    .bind(network, r.date, r.impressions, r.clicks, r.revenue_usd, source, now(), r.currency ?? 'USD')));
 }
-async function syncNetwork(env: Env, network: string) {
+async function logSync(env: Env, network: string, kind: string, started: string, ok: boolean, rows: number, s: string | null | undefined, e: string | null | undefined, error: string | null) {
+  const t = now();
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO integration_syncs (network,started_at,finished_at,kind,ok,rows,range_start,range_end,error) VALUES (?,?,?,?,?,?,?,?,?)')
+      .bind(network, started, t, kind, ok ? 1 : 0, rows, s ?? null, e ?? null, error),
+    env.DB.prepare(`INSERT INTO integrations (network, enabled, config, status, last_sync_at, last_success_at, last_error) VALUES (?,0,'{}',?,?,?,?)
+      ON CONFLICT(network) DO UPDATE SET status=excluded.status, last_sync_at=excluded.last_sync_at,
+      last_success_at=COALESCE(excluded.last_success_at, integrations.last_success_at), last_error=excluded.last_error`)
+      .bind(network, ok ? 'ok' : 'error', t, ok ? t : null, error),
+  ]);
+}
+async function syncNetwork(env: Env, network: string, start?: string, end?: string): Promise<{ imported: number } | { error: string }> {
   const a = ADAPTERS.find(x => x.id === network); if (!a?.fetchDaily) return { error: `${network} has no API adapter; use CSV import` };
   const row = await env.DB.prepare('SELECT config, enabled FROM integrations WHERE network=?').bind(network).first<any>();
   if (!row?.enabled) return { error: 'integration not enabled' };
-  const end = today(), start = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
-  const rows = await a.fetchDaily(JSON.parse(row.config), start, end); await saveRevenue(env, network, rows, `${network}_api`);
-  return { imported: rows.length };
+  end ??= today(); start ??= new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+  const started = now();
+  try {
+    const rows = await a.fetchDaily(await decryptJson(env.CREDENTIALS_KEY, row.config), start, end);
+    await saveRevenue(env, network, rows, `${network}_api`);
+    await logSync(env, network, 'api', started, true, rows.length, start, end, null);
+    return { imported: rows.length };
+  } catch (err: any) {
+    const msg = String(err?.message ?? err).slice(0, 500);
+    await logSync(env, network, 'api', started, false, 0, start, end, msg);
+    return { error: msg };
+  }
 }
 
 async function collector(req: Request, env: Env, url: URL) {
