@@ -24,6 +24,69 @@ export async function smartlinkApi(req: Request, env: any, p: string): Promise<R
       .bind(id, u.toString(), String(b.provider), b.campaign ?? null, (b.labels ?? []).join?.(',') ?? String(b.labels ?? ''), b.notes ?? null, b.owner ?? null, b.network ?? null, iv, b.enabled === false ? 0 : 1, new Date().toISOString()).run();
     return json({ id }, 201);
   }
+  // ---------- bulk CSV upload ----------
+  if (p === '/api/smartlinks/bulk' && M === 'POST') {
+    const text = await req.text();
+    const lines = text.trim().split('\n').filter(l => l.trim());
+    if (lines.length < 2) return json({ error: 'CSV must have a header row + at least 1 data row' }, 400);
+    const hdr = lines[0].toLowerCase().split(',').map(h => h.trim());
+    const urlIdx = hdr.indexOf('url'); const provIdx = hdr.indexOf('provider');
+    if (urlIdx < 0 || provIdx < 0) return json({ error: 'CSV must have url and provider columns' }, 400);
+    const campIdx = hdr.indexOf('campaign'), lblIdx = hdr.indexOf('labels'), ownIdx = hdr.indexOf('owner'),
+      netIdx = hdr.indexOf('network'), ivIdx = hdr.indexOf('interval_minutes'), notesIdx = hdr.indexOf('notes');
+    const MAX_BULK = 5000; const rows = lines.slice(1);
+    if (rows.length > MAX_BULK) return json({ error: `max ${MAX_BULK} links per upload` }, 400);
+    const errors: string[] = []; let imported = 0;
+    // Process in batches of 50 (D1 batch limit)
+    for (let i = 0; i < rows.length; i += 50) {
+      const chunk = rows.slice(i, i + 50); const stmts: any[] = [];
+      for (const line of chunk) {
+        const cols = line.split(',').map(c => c.trim());
+        const rawUrl = cols[urlIdx]; const provider = cols[provIdx];
+        if (!rawUrl || !provider) { errors.push(`row ${i + stmts.length + 2}: missing url or provider`); continue; }
+        let u: URL; try { u = new URL(rawUrl); } catch { errors.push(`row ${i + stmts.length + 2}: invalid url`); continue; }
+        if (!/^https?:$/.test(u.protocol)) { errors.push(`row ${i + stmts.length + 2}: http(s) only`); continue; }
+        const iv = ivIdx >= 0 && cols[ivIdx] ? +cols[ivIdx] : 60;
+        if (!INTERVALS.includes(iv)) { errors.push(`row ${i + stmts.length + 2}: bad interval ${iv}`); continue; }
+        const id = crypto.randomUUID();
+        stmts.push(env.DB.prepare(`INSERT INTO smartlinks (id,url,provider,campaign,labels,notes,owner,network,interval_minutes,enabled,created_at) VALUES (?,?,?,?,?,?,?,?,?,1,?)`)
+          .bind(id, u.toString(), provider, campIdx >= 0 ? cols[campIdx] || null : null,
+            lblIdx >= 0 ? cols[lblIdx] || '' : '', notesIdx >= 0 ? cols[notesIdx] || null : null,
+            ownIdx >= 0 ? cols[ownIdx] || null : null, netIdx >= 0 ? cols[netIdx] || null : null, iv, new Date().toISOString()));
+        imported++;
+      }
+      if (stmts.length) await env.DB.batch(stmts);
+    }
+    return json({ imported, errors: errors.slice(0, 50), total_rows: rows.length });
+  }
+
+
+  // ---------- bulk actions ----------
+  if (p === '/api/smartlinks/bulk-action' && M === 'POST') {
+    const b = await req.json<any>(); const action = b.action;
+    if (action === 'check-all') {
+      const links = (await env.DB.prepare('SELECT id FROM smartlinks WHERE enabled=1').all()).results as { id: string }[];
+      const cap = Math.min(links.length, 500); // safeguard: max 500 at once
+      for (let i = 0; i < cap; i += 50) {
+        const chunk = links.slice(i, i + 50);
+        await env.JOBS.sendBatch(chunk.map((l: any) => ({ body: { kind: 'smartlink', linkId: l.id } })));
+      }
+      return json({ queued: cap, total: links.length, note: cap < links.length ? `capped at ${cap}; run again for more` : undefined });
+    }
+    if (action === 'pause-all') {
+      const r = await env.DB.prepare('UPDATE smartlinks SET enabled=0 WHERE enabled=1').run();
+      return json({ paused: r.meta.changes });
+    }
+    if (action === 'resume-all') {
+      const r = await env.DB.prepare('UPDATE smartlinks SET enabled=1 WHERE enabled=0').run();
+      return json({ resumed: r.meta.changes });
+    }
+    if (action === 'delete-disabled') {
+      const r = await env.DB.prepare('DELETE FROM smartlinks WHERE enabled=0').run();
+      return json({ deleted: r.meta.changes, note: 'check history kept in smartlink_checks' });
+    }
+    return json({ error: 'unknown action; use check-all|pause-all|resume-all|delete-disabled' }, 400);
+  }
   if ((m = /^\/api\/smartlinks\/([\w-]+)$/.exec(p)) && M === 'PATCH') {
     const b = await req.json<any>();
     if (b.interval_minutes != null && !INTERVALS.includes(+b.interval_minutes)) return json({ error: 'bad interval' }, 400);

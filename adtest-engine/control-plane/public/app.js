@@ -17,7 +17,13 @@ const V = {
       ${kpi('Spend today', usd(o.budget.spentToday) + ` <span class="muted" style="font-size:13px">/ ${usd(o.budget.daily)}</span>`)}${kpi('Imported ad revenue', curs.length > 1 ? 'mixed currencies — see Analytics' : `${rev.toFixed(2)} ${curs[0] || 'USD'}`, REAL)}</div>
       <div class="card"><h3>Budget</h3>${budgetBars(o.budget)}</div>`; },
   async 'Test campaigns'() { const c = await api('/campaigns');
+    const runs = await api('/runs');
+    const activeRuns = runs.filter(r => ['queued','leased','running'].includes(r.status)).length;
     return `<div class="card"><h3>New campaign</h3>${form('newCamp', [['name', 'Name'], ['target_url', 'Target URL (authorised host)'], ['mode', 'Mode', 'select', 'http', ['http', 'browser']], ['vus', 'Virtual users', 'number', 20], ['visits_target', 'Visits per run', 'number', 1000], ['duration_s', 'Max duration (s)', 'number', 300], ['daily_visit_cap', 'Daily visit cap', 'number', 10000], ['interval_minutes', 'Schedule every N min (blank=manual)', 'number', ''], ['viewport', 'Viewport', 'select', 'desktop', ['desktop', 'mobile']], ['pages', 'Pages (comma separated)', 'text', '/,/article'], ['think_time_s', 'Think time (s)', 'number', 1], ['latency_ms', 'Injected latency ms (lab only)', 'number', 0], ['error_injection_rate', 'Error injection 0–1 (lab only)', 'number', 0]], 'Create')}</div><br>
+      <div class="card" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><h3 style="margin:0 12px 0 0">Fleet control</h3>
+        <button class="sm" data-campbulk="start-all">▶ Start all campaigns</button>
+        <button class="sm ghost" data-campbulk="stop-all">⏹ Stop all runs</button>
+        <span class="muted" style="font-size:12px">${c.length} campaigns · ${activeRuns} active run${activeRuns !== 1 ? 's' : ''}</span></div>
       <div class="card">${table(c, [['Name', 'name'], ['Mode', 'mode'], ['Target', 'target_url'], ['VUs', 'vus'], ['Visits', 'visits_target'], ['Schedule', 0, x => x.interval_minutes ? `every ${x.interval_minutes}m` : 'manual'], ['', 0, x => `<button class="sm" data-run="${x.id}">Run now</button>`]])}</div>`; },
   async 'Network integrations'() { const a = await api('/integrations');
     const badge = x => `<span class="s-${x.status === 'ok' ? 'succeeded' : x.status === 'error' ? 'failed' : 'queued'}">${x.status.replace('_', ' ')}</span>`;
@@ -66,6 +72,8 @@ const V = {
         <p class="muted">When spend reaches either limit, new runs are blocked and running jobs are stopped at the next heartbeat. Per-run caps clamp what runners execute, whatever a campaign requests.</p></div>
       <div class="card"><h3>Smartlink monitoring</h3>${form('settings', [['max_checks_per_tick', 'Max redirect checks per scheduled tick', 'number', s.max_checks_per_tick], ['default_check_interval_minutes', 'Default check interval (min)', 'number', s.default_check_interval_minutes], ['probe_interval_minutes', 'Default browser-probe interval (min)', 'number', s.probe_interval_minutes], ['check_retention_days', 'Check history retention (days)', 'number', s.check_retention_days]], 'Save monitoring settings')}
         <p class="muted">The per-tick cap throttles outbound monitoring load; oldest-checked links are serviced first. History older than the retention window is pruned nightly. Checks always identify themselves and obey robots.txt.</p></div>
+      <div class="card"><h3>Scale & concurrency</h3>${form('settings', [['daily_visit_global_cap', 'Global daily visit cap (all campaigns)', 'number', s.daily_visit_global_cap], ['ramp_up_hours', 'Ramp-up period (hours from midnight UTC)', 'number', s.ramp_up_hours], ['max_concurrent_runs', 'Max simultaneous runs', 'number', s.max_concurrent_runs], ['worker_concurrency', 'Worker concurrency (VUs per runner)', 'number', s.worker_concurrency]], 'Save scale settings')}
+        <p class="muted"><b>Ramp-up</b> gradually increases the allowed daily volume over the first N hours of the day (UTC). At hour 0 the cap is 0; at hour N the full daily cap is available. This prevents sudden traffic spikes.<br><b>Worker concurrency</b> is passed to runners on lease — it controls how many virtual users each runner instance executes in parallel.<br><b>Global cap</b> blocks all new runs once the day's total visits across all campaigns reach the limit, regardless of per-campaign caps.</p></div>
     </div>`; },
 };
 
@@ -80,7 +88,15 @@ SL['Smartlink Overview'] = async () => { const o = await api('/smartlinks/overvi
   <div class="grid">${kpi('Smartlinks', `${n(o.links.monitored)} <span class="muted" style="font-size:13px">/ ${n(o.links.total)} monitored</span>`)}${kpi('Checks (24 h)', n(o.last24h.n))}${kpi('Redirect success (24 h)', o.last24h.success_pct != null ? o.last24h.success_pct + '%' : '—')}${kpi('Avg redirect latency', o.last24h.avg_ms != null ? o.last24h.avg_ms + ' ms' : '—')}${kpi('Broken / loops (24 h)', `${n(o.last24h.broken)} / ${n(o.last24h.loops)}`)}${kpi('Open alerts', n(open.length))}</div>
   <div class="card"><h3>Providers</h3>${table(o.providers, [['Provider', 'provider'], ['Links', 'links'], ['Checks', 'checks'], ['Success', 0, x => x.success_pct != null ? x.success_pct + '%' : '—'], ['Avg latency', 0, x => x.avg_ms != null ? x.avg_ms + ' ms' : '—'], ['Avg hops', 'avg_hops']])}</div>`; };
 SL['Link Registry'] = async () => { const l = await api('/smartlinks');
-  return `<div class="card"><h3>Register smartlink</h3>${form('newLink', [['url', 'Smartlink URL'], ['provider', 'Provider'], ['campaign', 'Campaign'], ['labels', 'Labels (comma separated)'], ['owner', 'Owner'], ['network', 'Reporting integration', 'select', '', ['', 'adsense', 'admanager', 'monetag', 'ezoic', 'propellerads']], ['interval_minutes', 'Check every', 'select', '60', ['5', '15', '60', '1440']], ['notes', 'Notes']], 'Register')}</div><br>
+  return `<div class="grid wide"><div class="card"><h3>Register smartlink</h3>${form('newLink', [['url', 'Smartlink URL'], ['provider', 'Provider'], ['campaign', 'Campaign'], ['labels', 'Labels (comma separated)'], ['owner', 'Owner'], ['network', 'Reporting integration', 'select', '', ['', 'adsense', 'admanager', 'monetag', 'ezoic', 'propellerads']], ['interval_minutes', 'Check every', 'select', '60', ['5', '15', '60', '1440']], ['notes', 'Notes']], 'Register')}</div>
+  <div class="card"><h3>Bulk upload (CSV)</h3><form id="bulkLinks"><textarea name="csv" rows="6" placeholder="url,provider,campaign,labels,owner,network,interval_minutes,notes&#10;https://example.com/link1,monetag,camp-a,,ops,,60,&#10;https://example.com/link2,adsense,camp-b,,ops,,60," style="width:100%;font-family:monospace;font-size:12px"></textarea><br><button>Upload CSV</button></form>
+    <p class="muted">Max 5,000 links per upload. Required columns: <code>url</code>, <code>provider</code>. Optional: campaign, labels, owner, network, interval_minutes, notes.</p></div></div>
+  <div class="card" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><h3 style="margin:0 12px 0 0">Bulk actions</h3>
+    <button class="sm" data-slbulk="check-all">▶ Check all now</button>
+    <button class="sm" data-slbulk="pause-all">⏸ Pause all</button>
+    <button class="sm" data-slbulk="resume-all">▶ Resume all</button>
+    <button class="sm ghost" data-slbulk="delete-disabled">🗑 Delete disabled</button>
+    <span class="muted" style="font-size:12px">${l.length} links registered</span></div><br>
   <div class="card">${table(l, [['Provider', 'provider'], ['Campaign', 'campaign'], ['URL', 0, x => `<span class="mono">${esc(x.url)}</span>`], ['Labels', 'labels'], ['Owner', 'owner'], ['Every', 0, x => x.interval_minutes >= 1440 ? 'daily' : x.interval_minutes + ' min'], ['Last', 0, x => slOut(x.last_outcome)], ['Destination', 'last_domain'], ['Avail.', 0, x => x.availability_pct != null ? x.availability_pct + '%' : '—'], ['Alerts', 'open_alerts'],
     ['', 0, x => `<button class="sm" data-slcheck="${x.id}">Check now</button> <a class="sm" style="text-decoration:none" href="/api/smartlinks/${x.id}/link-report.html" target="_blank">Report</a> <button class="sm ghost" data-sltoggle="${x.id}" data-en="${x.enabled}">${x.enabled ? 'Pause' : 'Resume'}</button>`]])}</div>`; };
 SL['Redirect Explorer'] = async () => { const h = await api('/smartlinks/history'); const sel = +(sessionStorage.slcheck || h[0]?.id || 0);
@@ -149,12 +165,18 @@ document.addEventListener('submit', async e => { const f = e.target, d = fd(f); 
     if (f.id === 'newLink') { const r = await api('/smartlinks', { method: 'POST', body: { ...d, labels: d.labels.split(',').map(x => x.trim()).filter(Boolean), network: d.network || null } }); if (r.id) await api(`/smartlinks/${r.id}/check`, { method: 'POST' }); }
     if (f.id === 'ask') { await showAnswer(d.q); return; }
     if (f.dataset.cfg) { const { enabled, ...config } = d; const r = await api(`/integrations/${f.dataset.cfg}`, { method: 'PUT', body: { enabled: enabled === '1', config } }); alert(r.configured ? 'Saved (configured)' : 'Saved — some required fields are still missing'); }
+    if (f.id === 'bulkLinks') { const r = await fetch('/api/smartlinks/bulk', { method: 'POST', headers: { 'content-type': 'text/csv' }, body: d.csv, credentials: 'include' });
+      const j = await r.json(); alert('Imported: ' + j.imported + ' of ' + j.total_rows + ' rows' + (j.errors && j.errors.length ? '\nErrors: ' + j.errors.join(', ') : '')); }
     if (f.id === 'fpImport') { const csv = prompt('Paste first-party CSV: date,sessions,ad_requests,clicks'); if (csv) alert(JSON.stringify(await api(`/firstparty/${d.network}/import-csv`, { method: 'POST', body: csv }))); }
     if (f.id === 'settings') await api('/settings', { method: 'PUT', body: d });
     render(); } catch (err) { alert(err.message); } });
 document.addEventListener('click', async e => {
   const ng = e.target.closest && e.target.closest('[data-navg]'); if (ng) { toggleNav(ng.dataset.navg); return; }
   const t = e.target.dataset; if (!t) return;
+  if (t.slbulk) { if (!confirm('Run "' + t.slbulk + '" on all smartlinks?')) return;
+    try { const r = await api('/smartlinks/bulk-action', { method: 'POST', body: { action: t.slbulk } }); alert(JSON.stringify(r, null, 2)); render(); } catch (err) { alert(err.message); } return; }
+  if (t.campbulk) { if (!confirm('Run "' + t.campbulk + '" on all campaigns?')) return;
+    try { const r = await api('/campaigns/bulk-action', { method: 'POST', body: { action: t.campbulk } }); alert(JSON.stringify(r, null, 2)); render(); } catch (err) { alert(err.message); } return; }
   try { if (t.run) { const r = await api(`/campaigns/${t.run}/run`, { method: 'POST' }); alert(`Run ${r.status}${r.reason ? ': ' + r.reason : ''} (est. ${usd(r.estimate_usd)})`); }
     if (t.stop) await api(`/runs/${t.stop}/stop`, { method: 'POST' });
     if (t.verify) alert((await api(`/targets/${encodeURIComponent(t.verify)}/verify`, { method: 'POST' })).verified ? 'Verified' : 'Verification failed');

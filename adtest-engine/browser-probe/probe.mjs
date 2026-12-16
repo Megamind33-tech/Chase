@@ -47,9 +47,14 @@ export async function probe(url, { out, profileDir, linkId } = {}) {
   const mitm = await startMitm(dir);
   const ua = (await (async () => { const b = await chromium.launch(); const v = await b.newPage().then(p => p.evaluate(() => navigator.userAgent)); await b.close(); return v; })()) + ' ' + LABEL;
   // Persistent profile = legitimate session state survives between scheduled probes of this link.
+  // Each probe gets a unique visitor identity with distinct behavioral traits
+  const { probeIdentity, applyToContext, humanScroll, humanMouse } = await import('./identity.mjs');
+  const visitor = probeIdentity(`${linkId || url}:${Date.now()}`);
   const ctx = await chromium.launchPersistentContext(profileDir ?? path.join(dir, 'profile'), {
     proxy: { server: `http://127.0.0.1:${mitm.port}` }, userAgent: ua, ignoreHTTPSErrors: true, // mitmproxy validates upstream TLS itself
-    viewport: { width: 1366, height: 768 },
+    viewport: visitor.viewport,
+    locale: visitor.locale,
+    timezoneId: visitor.timezone,
     args: ['--proxy-bypass-list=<-loopback>'],   // route loopback test fixtures through mitmproxy too
     extraHTTPHeaders: { 'X-AdTest-Synthetic': 'browser-probe' } });
   await ctx.tracing.start({ screenshots: true, snapshots: true });
@@ -58,7 +63,14 @@ export async function probe(url, { out, profileDir, linkId } = {}) {
   const navs = []; page.on('framenavigated', f => { if (f === page.mainFrame()) navs.push({ url: f.url(), t: Date.now() }); });
   await page.addInitScript(() => { window.__adtestLcp = 0; new PerformanceObserver(l => { for (const e of l.getEntries()) window.__adtestLcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true }); });
   const t0 = Date.now(); let error = null, mainResp = null;
-  try { mainResp = await page.goto(url, { waitUntil: 'load', timeout: 30000 }); await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await sleep(1500); }
+  try {
+    mainResp = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
+    await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
+    // Human-like behavior: scroll and mouse movement unique to this visitor
+    await humanScroll(page, visitor).catch(() => {});
+    await humanMouse(page, visitor).catch(() => {});
+    await sleep(visitor.dwell_s * 1000 * (0.7 + Math.random() * 0.6));
+  }
   catch (e) { error = String(e.message).split('\n')[0]; }
   // HTTP redirect chain as Playwright sees it (request.redirectedFrom), complemented by JS/meta navigations.
   const httpChain = []; for (let r = mainResp?.request(); r; r = r.redirectedFrom()) httpChain.unshift(r.url());
@@ -82,6 +94,8 @@ export async function probe(url, { out, profileDir, linkId } = {}) {
     kind: f.status >= 300 && f.status < 400 ? 'http' : n < docs.length - 1 ? 'browser_navigation' : 'final', location_header: f.location ?? null, error: f.error ?? null }));
   const report = {
     tool: { playwright: (await import('playwright/package.json', { with: { type: 'json' } })).default.version, mitmproxy: 'mitmdump', label: LABEL },
+    visitor: { id: visitor.id, locale: visitor.locale, timezone: visitor.timezone, viewport: visitor.viewport,
+      scroll_style: visitor.scroll_style, mouse_style: visitor.mouse_style, dwell_s: visitor.dwell_s },
     link_id: linkId ?? null, start_url: url, location: `runner:${REGION}`, location_kind: 'declared_runner_region',
     started_at: new Date(t0).toISOString(), total_ms: Date.now() - t0, error,
     final: { url: finalUrl, domain: domainOf(finalUrl), status: mainResp?.status() ?? null, title },

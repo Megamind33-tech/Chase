@@ -37,7 +37,7 @@ export function runCost(env: Env, mode: string, visits: number, elapsedS: number
 }
 async function settings(env: Env) {
   const { results } = await env.DB.prepare('SELECT key,value FROM settings').all<{ key: string; value: string }>();
-  const defaults = { daily_budget_usd: '50', monthly_budget_usd: '1000', max_vus: '200', max_visits_per_run: '50000',
+  const defaults = { daily_budget_usd: '50', monthly_budget_usd: '1000', max_vus: '200', max_visits_per_run: '50000', daily_visit_global_cap: '1000000', ramp_up_hours: '4', max_concurrent_runs: '20', worker_concurrency: '50',
     max_checks_per_tick: '500', check_retention_days: '90', default_check_interval_minutes: '60', probe_interval_minutes: '1440' };
   return { ...defaults, ...Object.fromEntries(results.map(r => [r.key, r.value])) };
 }
@@ -86,9 +86,24 @@ async function createRun(env: Env, campaignId: string, trigger: string) {
   const est = runCost(env, c.mode, c.visits_target, c.duration_s);
   const id = uid();
   let status = 'queued', reason: string | null = null;
+  const s = await settings(env);
   const used = await env.DB.prepare(`SELECT COALESCE(SUM(visits),0) v FROM runs WHERE campaign_id=? AND substr(created_at,1,10)=?`).bind(c.id, today()).first<{ v: number }>();
+  // Global daily visit cap (all campaigns combined)
+  const globalUsed = await env.DB.prepare(`SELECT COALESCE(SUM(visits),0) v FROM runs WHERE substr(created_at,1,10)=?`).bind(today()).first<{ v: number }>();
+  const globalCap = +(s.daily_visit_global_cap) || 1000000;
+  // Concurrent run cap
+  const concurrent = await env.DB.prepare(`SELECT COUNT(*) n FROM runs WHERE status IN ('queued','leased','running')`).first<{ n: number }>();
+  const maxConcurrent = +(s.max_concurrent_runs) || 20;
+  // Ramp-up: in the first N hours of the day, cap visits to (elapsed_hours / ramp_hours) * global_cap
+  const rampHours = +(s.ramp_up_hours) || 4;
+  const hourOfDay = new Date().getUTCHours() + new Date().getUTCMinutes() / 60;
+  const rampFraction = Math.min(1, hourOfDay / rampHours);
+  const rampCap = Math.floor(globalCap * rampFraction);
   if (b.exceeded || est > b.remaining) { status = 'blocked'; reason = `budget: estimate $${est} > remaining $${b.remaining.toFixed(4)}`; }
   else if ((used?.v ?? 0) + c.visits_target > c.daily_visit_cap) { status = 'blocked'; reason = 'campaign daily visit cap reached'; }
+  else if ((globalUsed?.v ?? 0) + c.visits_target > globalCap) { status = 'blocked'; reason = `global daily cap ${globalCap.toLocaleString()} reached`; }
+  else if ((globalUsed?.v ?? 0) + c.visits_target > rampCap) { status = 'blocked'; reason = `ramp-up: ${Math.round(rampFraction*100)}% of daily cap available (${rampCap.toLocaleString()} visits); full capacity in ${Math.ceil(rampHours - hourOfDay)}h`; }
+  else if ((concurrent?.n ?? 0) >= maxConcurrent) { status = 'blocked'; reason = `max concurrent runs (${maxConcurrent}) reached; wait for running jobs to complete`; }
   await env.DB.prepare(`INSERT INTO runs (id,campaign_id,status,trigger,ingest_key,created_at,stop_reason) VALUES (?,?,?,?,?,?,?)`)
     .bind(id, c.id, status, trigger, uid().replace(/-/g, ''), now(), reason).run();
   if (status === 'queued') await env.JOBS.send({ runId: id });
@@ -131,7 +146,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       await env.DB.prepare(`UPDATE runs SET status='leased', runner_id=?, started_at=? WHERE id=?`).bind(body.runnerId, now(), runId).run();
       const host = new URL(run.target_url).host;
       const auth = await env.DB.prepare('SELECT verify_token FROM authorized_targets WHERE host=?').bind(host).first<any>();
-      return json({ job: { runId, mode: run.mode, target_url: run.target_url, vus: Math.min(run.vus, +s.max_vus),
+      return json({ job: { runId, mode: run.mode, target_url: run.target_url, vus: Math.min(run.vus, +s.max_vus), worker_concurrency: +(s.worker_concurrency) || 50,
         duration_s: run.duration_s, visits_target: Math.min(run.visits_target, +s.max_visits_per_run),
         profile: JSON.parse(run.profile), ingest_key: run.ingest_key, verify_token: auth?.verify_token ?? null,
         collector: `${url.origin}/e/event` } });
@@ -188,6 +203,25 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       VALUES (?,?,?,?,?,?,?,?,?,?,1,?)`).bind(id, c.name, c.target_url, c.mode, +c.vus, +c.duration_s, +c.visits_target, +(c.daily_visit_cap ?? 10000),
       c.interval_minutes ? +c.interval_minutes : null, JSON.stringify(c.profile ?? {}), now()).run();
     return json({ id }, 201);
+  }
+
+  if (p === '/api/campaigns/bulk-action' && M === 'POST') {
+    const b = await req.json<any>();
+    if (b.action === 'start-all') {
+      const camps = (await env.DB.prepare('SELECT id FROM campaigns WHERE enabled=1').all<{ id: string }>()).results;
+      const results: any[] = [];
+      for (const c of camps) { results.push(await createRun(env, c.id, 'bulk-start')); }
+      return json({ started: results.filter(r => r.status !== 'blocked').length, blocked: results.filter(r => r.status === 'blocked').length, details: results });
+    }
+    if (b.action === 'stop-all') {
+      const running = (await env.DB.prepare(`SELECT id FROM runs WHERE status IN ('queued','leased','running')`).all<{ id: string }>()).results;
+      for (const r of running) {
+        await coord(env).fetch('https://do/stop', { method: 'POST', body: JSON.stringify({ runId: r.id, reason: 'bulk stop by operator' }) });
+      }
+      await env.DB.prepare(`UPDATE runs SET status='stopped', stop_reason='bulk stop by operator', finished_at=? WHERE status IN ('queued','leased','running')`).bind(new Date().toISOString()).run();
+      return json({ stopped: running.length });
+    }
+    return json({ error: 'unknown action; use start-all|stop-all' }, 400);
   }
   let m: RegExpExecArray | null;
   if ((m = /^\/api\/campaigns\/([\w-]+)\/run$/.exec(p)) && M === 'POST') { const r = await createRun(env, m[1], 'manual'); return json(r, (r as any).status && typeof (r as any).status === 'number' ? (r as any).status : 200); }
@@ -282,7 +316,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (p === '/api/settings' && M === 'GET') return json(await settings(env));
   if (p === '/api/settings' && M === 'PUT') {
-    const b = await req.json<Record<string, string>>(); const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes'];
+    const b = await req.json<Record<string, string>>(); const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes', 'daily_visit_global_cap', 'ramp_up_hours', 'max_concurrent_runs', 'worker_concurrency'];
     await env.DB.batch(Object.entries(b).filter(([k]) => allowed.includes(k)).map(([k, v]) => env.DB.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').bind(k, String(+v))));
     return json(await settings(env));
   }

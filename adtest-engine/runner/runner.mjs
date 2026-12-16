@@ -34,9 +34,14 @@ async function runJob(job) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adtest-')); const summary = path.join(dir, 'summary.json');
   const port = 6565 + Math.floor(Math.random() * 1000);
   const script = path.join(here, 'scripts', job.mode === 'browser' ? 'browser-visit.js' : 'http-visit.js');
+  // Generate unique visitor identities for this run
+  const { generateVisitorPool } = await import('./identity.mjs');
+  const visitorPool = generateVisitorPool(job.runId, Math.min(job.vus * 3, 500)); // 3x VUs for rotation
+  const poolFile = path.join(dir, 'visitors.json');
+  fs.writeFileSync(poolFile, JSON.stringify(visitorPool));
   const t0 = Date.now(); let stopReason = null;
   const k6 = spawn(K6, ['run', '--quiet', '--address', `127.0.0.1:${port}`, '--summary-export', summary, script],
-    { env: { ...process.env, ADTEST_JOB: JSON.stringify(job) }, stdio: ['ignore', 'inherit', 'inherit'] });
+    { env: { ...process.env, ADTEST_JOB: JSON.stringify(job), ADTEST_VISITORS: poolFile }, stdio: ['ignore', 'inherit', 'inherit'] });
   const done = new Promise(r => k6.on('exit', code => r(code)));
   const hb = setInterval(async () => {
     const it = await k6api(port, '/v1/metrics/adtest_visit');
