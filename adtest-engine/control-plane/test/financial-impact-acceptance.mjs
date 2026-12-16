@@ -26,6 +26,11 @@ try {
   assert('compares publisher impressions, not ad requests', row?.first_party?.impressions === 1000 && row.impDelta === -30, row && { first_party: row.first_party, impDelta: row.impDelta });
   assert('calculates indicative exposure from same-day provider eCPM', row?.missing_impressions === 300 && row?.observed_ecpm_usd === 10 && row?.estimated_revenue_exposure_usd === 3, row && { missing: row.missing_impressions, ecpm: row.observed_ecpm_usd, exposure: row.estimated_revenue_exposure_usd });
   assert('emits a traceable receipt with source records and limitations', row?.evidence_receipt?.receipt_id === `propellerads:${date}` && /not confirmed lost revenue/i.test(row.evidence_receipt.limitation), row?.evidence_receipt);
+  const receiptResponse = await fetch(`${CP}/api/reconciliation/receipt/propellerads/${date}`, { headers: { cookie } });
+  const receiptPayload = await receiptResponse.json();
+  assert('downloads a machine-readable evidence receipt', receiptResponse.ok &&
+    /attachment; filename="chase-receipt-propellerads-/.test(receiptResponse.headers.get('content-disposition') || '') &&
+    receiptPayload.receipt_id === `propellerads:${date}`, receiptPayload);
   // A second provider date without publisher impressions must not be monetised from ad requests.
   const prior = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   await api('/api/integrations/propellerads/import-csv', 'POST',
