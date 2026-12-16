@@ -1,62 +1,83 @@
-// Runtime profile generation/application for controlled AdTest browser fixtures.
-// Applies only documented Playwright context options. Other fingerprint-related signals are
-// measured and reported as observed-only; automation remains visible (navigator.webdriver=true).
+// Compatibility-profile generation and application for controlled, labelled AdTest fixtures.
+// Only documented Playwright context options are applied. Automation and browser APIs remain visible.
 import { createHash } from 'node:crypto';
 import { FingerprintGenerator } from 'fingerprint-generator';
 
-export function generateFingerprintProfile() {
+const PROFILE_TARGETS = {
+  'desktop-chromium-en-US': { browser: 'chrome', operatingSystem: 'linux', device: 'desktop', applyGeneratedScreen: true },
+  'desktop-chromium-de-DE': { browser: 'chrome', operatingSystem: 'linux', device: 'desktop', applyGeneratedScreen: true },
+  'mobile-pixel7-en-GB': { browser: 'chrome', operatingSystem: 'android', device: 'mobile', applyGeneratedScreen: false },
+  'mobile-iphone14-ja-JP': { browser: 'safari', operatingSystem: 'ios', device: 'mobile', applyGeneratedScreen: false },
+};
+
+export function generateFingerprintProfile(configName = 'desktop-chromium-en-US') {
+  const target = PROFILE_TARGETS[configName];
+  if (!target) throw new Error(`No generated compatibility profile target for ${configName}`);
   const generator = new FingerprintGenerator({
-    browsers: ['chrome'],
-    operatingSystems: ['linux'],
-    devices: ['desktop'],
+    browsers: [target.browser],
+    operatingSystems: [target.operatingSystem],
+    devices: [target.device],
   });
   const { fingerprint } = generator.getFingerprint();
   const nav = fingerprint.navigator ?? {};
   const screen = fingerprint.screen ?? {};
-  if (!nav.userAgent || !Number(screen.width) || !Number(screen.height)) {
-    throw new Error('Fingerprint Generator did not return a usable Chromium profile');
-  }
+  if (!nav.userAgent) throw new Error('Fingerprint Generator did not return a usable user agent');
 
-  // These are the profile fields that Playwright can apply through its supported context API.
+  // Mobile device descriptors retain their exact viewport, DPR, touch and isMobile settings.
+  // Generated mobile profiles contribute a matching browser/OS user agent and locale only.
   const options = {
     userAgent: nav.userAgent,
-    viewport: { width: Number(screen.width), height: Number(screen.height) },
-    deviceScaleFactor: Number(screen.devicePixelRatio) || 1,
     locale: nav.languages?.[0] || 'en-US',
   };
-  const id = createHash('sha256').update(JSON.stringify(options)).digest('hex').slice(0, 16);
+  const appliedFields = ['userAgent', 'locale'];
+  if (target.applyGeneratedScreen) {
+    if (!Number(screen.width) || !Number(screen.height)) {
+      throw new Error('Fingerprint Generator did not return a usable desktop screen profile');
+    }
+    options.viewport = { width: Number(screen.width), height: Number(screen.height) };
+    options.deviceScaleFactor = Number(screen.devicePixelRatio) || 1;
+    appliedFields.push('viewport.width', 'viewport.height', 'deviceScaleFactor');
+  }
+  const id = createHash('sha256').update(JSON.stringify({ configName, options })).digest('hex').slice(0, 16);
   return {
     id,
+    configName,
     options,
     summary: {
+      browser: target.browser,
+      operatingSystem: target.operatingSystem,
+      device: target.device,
       userAgent: options.userAgent,
-      viewport: options.viewport,
-      deviceScaleFactor: options.deviceScaleFactor,
       locale: options.locale,
+      viewportApplied: target.applyGeneratedScreen ? options.viewport : null,
+      deviceScaleFactorApplied: target.applyGeneratedScreen ? options.deviceScaleFactor : null,
+      generatedScreen: screen.width && screen.height ? {
+        width: Number(screen.width), height: Number(screen.height),
+        devicePixelRatio: Number(screen.devicePixelRatio) || 1,
+      } : null,
       languages: nav.languages ?? [],
       platform: nav.platform ?? null,
       hardwareConcurrency: nav.hardwareConcurrency ?? null,
       deviceMemory: nav.deviceMemory ?? null,
-      screen: { width: Number(screen.width), height: Number(screen.height), devicePixelRatio: Number(screen.devicePixelRatio) || 1 },
     },
-    appliedFields: ['userAgent', 'viewport.width', 'viewport.height', 'deviceScaleFactor', 'locale'],
+    appliedFields,
     observedOnlyFields: ['platform', 'hardwareConcurrency', 'deviceMemory', 'canvas', 'WebGL', 'audio', 'plugins'],
   };
 }
 
-export function generateUniqueFingerprintProfile(seen = new Set()) {
+export function generateUniqueFingerprintProfile(seen = new Set(), configName = 'desktop-chromium-en-US') {
   for (let attempt = 0; attempt < 24; attempt++) {
-    const profile = generateFingerprintProfile();
+    const profile = generateFingerprintProfile(configName);
     if (!seen.has(profile.id)) {
       seen.add(profile.id);
       return profile;
     }
   }
-  throw new Error('Could not generate a distinct supported browser profile after 24 attempts');
+  throw new Error(`Could not generate a distinct ${configName} profile after 24 attempts`);
 }
 
 export async function loadCaseStudySettings() {
-  // Explicit local A/B override: used only by social:compare to run OFF and ON against local fixtures.
+  // Explicit local A/B override: used only by social:compare against repository-owned fixtures.
   if (process.env.ADTEST_SETTINGS_OVERRIDE === '1') {
     const fingerprintInjector = process.env.ADTEST_FINGERPRINT_INJECTOR === '1';
     const uniquePerVisit = process.env.ADTEST_UNIQUE_FINGERPRINT_PER_VISIT === '1';
