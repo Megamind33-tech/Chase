@@ -1,5 +1,12 @@
-name: Browser profile proof
+name: Browser profile and journey proof
 on:
+  push:
+    branches:
+      - codex/fix-browser-proof-and-coverage
+      - codex/full-browser-profile-ab-proof
+    paths:
+      - 'adtest-engine/browser-probe/**'
+      - '.github/workflows/browser-profile-proof.yml'
   pull_request:
     branches: [main]
     paths:
@@ -10,7 +17,7 @@ on:
 jobs:
   browser-profile-proof:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: adtest-engine/browser-probe
@@ -19,13 +26,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: adtest-engine/browser-probe/package-lock.json
       - name: Install dependencies
         run: npm install --no-audit --no-fund
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
-      - name: Prove live browser profile application
+      - name: Install Chromium and WebKit
+        run: npx playwright install --with-deps chromium webkit
+      - name: Prove live desktop Chromium profile application
         run: npm run social:proof
       - name: Compare OFF and ON against local fixtures
         run: npm run social:compare
