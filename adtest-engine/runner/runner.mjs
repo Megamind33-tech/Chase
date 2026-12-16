@@ -36,7 +36,7 @@ async function runJob(job) {
   fs.writeFileSync(poolFile, JSON.stringify(visitorPool));
   const t0 = Date.now(); let stopReason = null;
   const k6 = spawn(K6, ['run', '--quiet', '--address', `127.0.0.1:${port}`, '--summary-export', summary, script],
-    { env: { ...process.env, ADTEST_JOB: JSON.stringify(job), ADTEST_VISITORS: poolFile }, stdio: ['ignore', 'inherit', 'inherit'] });
+    { env: { ...process.env, ADTEST_JOB: JSON.stringify(job) }, stdio: ['ignore', 'inherit', 'inherit'] });
   const done = new Promise(r => k6.on('exit', code => r(code)));
   const hb = setInterval(async () => {
     const it = await k6api(port, '/v1/metrics/adtest_visit');
@@ -53,7 +53,7 @@ async function runJob(job) {
   const s = fs.existsSync(summary) ? JSON.parse(fs.readFileSync(summary, 'utf8')) : { metrics: {} };
   const M = s.metrics, c = n => M[n]?.count ?? 0;
   const metrics = {
-    visits: c('adtest_visit'), iterations: c('iterations'), http_reqs: c('http_reqs'), http_failed: Math.round((M.http_req_failed?.value ?? 0) * c('http_reqs')),
+    visits: c('adtest_visit'), visit_attempts: c('adtest_visit_attempt'), iterations: c('iterations'), http_reqs: c('http_reqs'), http_failed: Math.round((M.http_req_failed?.value ?? 0) * c('http_reqs')),
     p95_ms: M.http_req_duration?.['p(95)'] ?? null, page_ok: c('adtest_page_ok'), page_fail: c('adtest_page_fail'),
     ad_containers_rendered: c('adtest_ad_rendered') || c('adtest_ad_containers'), ad_request_failures: c('adtest_ad_request_failures'),
     synthetic_impressions_sent: c('adtest_synthetic_impressions'), lcp_p90_ms: M.browser_web_vital_lcp?.['p(90)'] ?? M.browser_web_vital_lcp?.avg ?? null,
