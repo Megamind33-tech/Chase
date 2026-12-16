@@ -312,7 +312,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (p === '/api/reconciliation/report' && M === 'GET') {
     const u = new URL(req.url);
     const result = await reconcile(env, { network: u.searchParams.get('network') ?? undefined, days: +(u.searchParams.get('days') ?? 60) });
-    const escHtml = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch] ?? ch));
+    const htmlEntities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    const escHtml = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, ch => htmlEntities[ch] ?? ch);
     const money = (v: number | null) => v == null ? 'Not measurable' : 'US
   if (p === '/api/firstparty' && M === 'GET') return json((await env.DB.prepare('SELECT * FROM first_party_analytics ORDER BY date DESC LIMIT 400').all()).results);
   if ((m = /^\/api\/firstparty\/(\w+)\/import-csv$/.exec(p)) && M === 'POST') {
