@@ -13,36 +13,8 @@ const here = path.dirname(new URL(import.meta.url).pathname);
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-// Proxy rotation
-const PROXY_FILE = process.env.PROXY_LIST_FILE || path.join(here, 'proxies.txt');
+import { init as initProxies, pickProxy, reportFailure, reportSuccess, poolSize, blacklistSize } from './proxy-manager.mjs';
 const PROXY_MAX_RETRIES = 3;
-function loadProxies() {
-  if (!fs.existsSync(PROXY_FILE)) return [];
-  const lines = fs.readFileSync(PROXY_FILE, 'utf8').split('\n')
-    .map(l => l.trim()).filter(l => l && !l.startsWith('#'));
-  // Fisher-Yates shuffle
-  for (let i = lines.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [lines[i], lines[j]] = [lines[j], lines[i]];
-  }
-  return lines;
-}
-let proxies = loadProxies();
-let proxyIndex = 0;
-const badProxies = new Set();
-function pickProxy() {
-  if (!proxies.length) return null;
-  for (let i = 0; i < proxies.length; i++) {
-    const p = proxies[(proxyIndex + i) % proxies.length];
-    if (!badProxies.has(p)) { proxyIndex = (proxyIndex + i + 1) % proxies.length; return p; }
-  }
-  // All exhausted — reset bad list and start fresh
-  log(`proxy rotation: all ${proxies.length} proxies marked bad, resetting`);
-  badProxies.clear(); proxyIndex = 0;
-  return proxies[0] || null;
-}
-if (proxies.length) log(`proxy rotation: loaded ${proxies.length} proxies from ${PROXY_FILE}`);
-else log('proxy rotation: disabled (no proxy list found)');
 
 async function cp(p, body) {
   const r = await fetch(CP + p, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -167,6 +139,7 @@ async function runJob(job, outboundProxy = null) {
 async function main() {
   if (!TOKEN) throw new Error('RUNNER_TOKEN required');
   log(`runner ${ID} (${REGION}) → ${CP}`);
+  await initProxies();
   await cp('/api/runner/register', { runnerId: ID, kind: 'k6', region: REGION, version: '1.0' }).catch(() => {});
   const beat = setInterval(() => cp('/api/runner/register', { runnerId: ID, kind: 'k6', region: REGION }).catch(() => {}), 60000);
   if (ONCE) clearInterval(beat);
@@ -184,10 +157,11 @@ async function main() {
           result = { status: 'failed', stop_reason: e.message, metrics: {} };
           log('job failed:', e.message);
         }
-        // If visits > 0, proxy worked; if 0 visits and proxy was used, mark bad and retry
-        if (result.metrics?.visits > 0 || !usedProxy || attempt >= PROXY_MAX_RETRIES) break;
-        log(`proxy ${usedProxy} yielded 0 visits (attempt ${attempt + 1}/${PROXY_MAX_RETRIES}), marking bad and retrying`);
-        badProxies.add(usedProxy);
+        const visits = result.metrics?.visits ?? 0;
+        if (visits > 0) { reportSuccess(usedProxy); break; }
+        if (!usedProxy || attempt >= PROXY_MAX_RETRIES) break;
+        log(`proxy ${usedProxy} yielded 0 visits (attempt ${attempt + 1}/${PROXY_MAX_RETRIES}), blacklist strike — pool: ${poolSize()} alive, ${blacklistSize()} blacklisted`);
+        reportFailure(usedProxy);
       }
       const r = await cp('/api/runner/complete', { runId: job.runId, runnerId: ID, region: REGION, ...result });
       log(`job ${job.runId} ${result.status} visits=${result.metrics.visits ?? 0} cost=$${r.cost_usd}`);
