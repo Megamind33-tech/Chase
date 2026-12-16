@@ -20,9 +20,9 @@ If those variables are absent, the local proof runner defaults both settings to 
 
 ## What ON means
 
-The generator supplies a browser user-agent string, viewport, device scale factor, and locale. These are applied to a real Playwright desktop Chromium context and measured back from the live page.
+The generator supplies engine/OS-matched profiles. Desktop Chromium applies user agent, locale, viewport and device scale factor. Pixel 7 Chromium and iPhone 14 WebKit apply matching Android/iOS user agent and locale while preserving their device descriptor's viewport, DPR, touch and isMobile settings. Every applied field is measured back from the live page.
 
-This is compatibility-profile application, not stealth automation. `navigator.webdriver` remains true. Canvas, WebGL, plugins, and other anti-detection surfaces are observed, not overridden. The browser matrix uses Chromium for desktop and Pixel 7 emulation, and WebKit for the iPhone 14 Safari configuration. Generated desktop profiles are not applied over mobile device descriptors. Android/iOS generated-profile support is not claimed until separately implemented and verified.
+This is compatibility-profile application, not stealth automation. `navigator.webdriver` remains true. Canvas, WebGL, plugins, and other anti-detection surfaces are observed, not overridden. The browser matrix uses Chromium for desktop and Pixel 7, and WebKit for iPhone 14 Safari. Generated mobile profiles are matched to Android/Chrome and iOS/Safari; they do not overwrite device geometry or touch settings.
 
 The social journey runner targets local AdTest fixtures. It does not use these settings to disguise visits to third-party ad networks.
 
