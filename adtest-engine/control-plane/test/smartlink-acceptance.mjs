@@ -5,6 +5,7 @@ const CP = process.env.CP || 'http://localhost:8787', P = 'http://127.0.0.1:8791
 const mock = spawn('node', [new URL('./smartlink-provider-mock.mjs', import.meta.url).pathname], { stdio: 'ignore' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let cookie = '', pass = 0, fail = 0;
+const runnerApi = async (path, body) => { const r = await fetch(CP + path, { method: 'POST', headers: { authorization: `Bearer ${process.env.RUNNER_TOKEN || 'dev-runner-token'}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }); return r.json(); };
 const api = async (path, method = 'GET', body) => {
   const r = await fetch(CP + path, { method, headers: { 'content-type': 'application/json', cookie }, body: body == null ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
   const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
@@ -37,6 +38,17 @@ try {
   const list = await api('/api/smartlinks');
   ok('10 smartlinks registered with provider/campaign/labels/owner', Object.values(id).every(Boolean) && list.filter(l => Object.values(id).includes(l.id)).length === 10
     && list.find(l => l.id === id.good).labels === 'vpn,tier1' && list.find(l => l.id === id.good).owner === 'ops@team', list.length);
+
+  // 1b. region-specific browser-probe fan-out and lease isolation
+  await runnerApi('/api/runner/register', { runnerId: 'probe-jnb-test', kind: 'browser-probe', region: 'jnb' });
+  await runnerApi('/api/runner/register', { runnerId: 'probe-lhr-test', kind: 'browser-probe', region: 'lhr' });
+  const regional = await api(`/api/smartlinks/${id.good}/probe`, 'POST');
+  ok('manual browser probe fans out to each active region', regional.probe_ids?.length === 2 && regional.regions.join(',') === 'jnb,lhr', regional);
+  const wrongRegion = await runnerApi('/api/runner/probe-lease', { runnerId: 'probe-sin-test', region: 'sin' });
+  ok('runner in an unrequested region cannot steal a regional probe', wrongRegion.job === null, wrongRegion);
+  const jnbJob = await runnerApi('/api/runner/probe-lease', { runnerId: 'probe-jnb-test', region: 'jnb' });
+  const lhrJob = await runnerApi('/api/runner/probe-lease', { runnerId: 'probe-lhr-test', region: 'lhr' });
+  ok('each region leases only its own probe job', jnbJob.job?.requestedRegion === 'jnb' && lhrJob.job?.requestedRegion === 'lhr', { jnbJob, lhrJob });
 
   // 2. checks
   const r = {}; for (const k of Object.keys(id)) r[k] = await api(`/api/smartlinks/${id[k]}/check`, 'POST');
