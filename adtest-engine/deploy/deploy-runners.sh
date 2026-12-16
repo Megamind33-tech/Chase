@@ -15,8 +15,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 deploy_one() {
   local kind="$1" region="$2"
   local app="adtest-${kind}-${region}"
-  local cfg df
-  if [ "$kind" = "probe" ]; then cfg="$root/deploy/fly-browser-probe.toml"; df="browser-probe/Dockerfile"; else cfg="$root/deploy/fly-k6-runner.toml"; df="runner/Dockerfile"; fi
+  local cfg df context
+  if [ "$kind" = "probe" ]; then cfg="$root/deploy/fly-browser-probe.toml"; context="$root/browser-probe"; df="$context/Dockerfile"; else cfg="$root/deploy/fly-k6-runner.toml"; context="$root"; df="$root/runner/Dockerfile"; fi
   echo "==> $app in $region"
   fly apps create "$app" 2>/dev/null || true
   local secrets=(CONTROL_PLANE_URL="$CONTROL_PLANE_URL" RUNNER_TOKEN="$RUNNER_TOKEN" RUNNER_REGION="$region")
@@ -24,7 +24,7 @@ deploy_one() {
     if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); fi
   done
   fly secrets set "${secrets[@]}" -a "$app" >/dev/null
-  fly deploy -a "$app" -c "$cfg" --dockerfile "$df" --regions "$region" --env RUNNER_REGION="$region" --now
+  fly deploy "$context" -a "$app" -c "$cfg" --dockerfile "$df" --region "$region" --env RUNNER_REGION="$region" --now
 }
 
 for region in $REGIONS; do
