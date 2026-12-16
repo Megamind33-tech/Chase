@@ -18,12 +18,15 @@ const V = {
       <div class="card"><h3>Budget</h3>${budgetBars(o.budget)}</div>`; },
   async 'Test campaigns'() { const c = await api('/campaigns');
     const runs = await api('/runs');
-    const activeRuns = runs.filter(r => ['queued','leased','running'].includes(r.status)).length;
+    const active = runs.filter(r => ['queued','leased','running'].includes(r.status));
+    const activeRuns = active.length;
+    armLivePoll(activeRuns > 0);
     return `<div class="card"><h3>New campaign</h3>${form('newCamp', [['name', 'Name'], ['target_url', 'Public test URL (no ownership verification)'], ['mode', 'Mode', 'select', 'http', ['http', 'browser']], ['vus', 'Virtual users', 'number', 1], ['visits_target', 'Visits per run', 'number', 10], ['duration_s', 'Max duration (s)', 'number', 30], ['daily_visit_cap', 'Daily visit cap', 'number', 100], ['interval_minutes', 'Schedule every N min (blank=manual)', 'number', ''], ['viewport', 'Viewport', 'select', 'desktop', ['desktop', 'mobile']], ['pages', 'Pages (comma separated)', 'text', '/,/article'], ['think_time_s', 'Think time (s)', 'number', 1], ['latency_ms', 'Injected latency ms (lab only)', 'number', 0], ['error_injection_rate', 'Error injection 0–1 (lab only)', 'number', 0]], 'Create')}</div><br>
       <div class="card" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><h3 style="margin:0 12px 0 0">Fleet control</h3>
         <button class="sm" data-campbulk="start-all">▶ Start all campaigns</button>
         <button class="sm ghost" data-campbulk="stop-all">⏹ Stop all runs</button>
-        <span class="muted" style="font-size:12px">${c.length} campaigns · ${activeRuns} active run${activeRuns !== 1 ? 's' : ''}</span></div>
+        <span class="muted" style="font-size:12px">${c.length} campaigns · ${activeRuns} active run${activeRuns !== 1 ? 's' : ''}${activeRuns ? ' · auto-refreshing' : ''}</span></div>
+      ${activeRuns ? `<div class="card"><h3>Live runs</h3>${table(active, [['Campaign','campaign'],['Status',0,st],['Target','target_url'],['Visits so far',0,x=>n(x.visits)],['Spend',0,x=>usd(x.cost_usd)],['Runner','runner_id'],['Started',0,x=>x.started_at?x.started_at.slice(11,19):'—'],['',0,x=>['queued','leased','running'].includes(x.status)?`<button class="sm ghost" data-stop="${x.id}">Stop</button>`:'']])}</div><br>` : ''}
       <div class="card">${table(c, [['Name', 'name'], ['Mode', 'mode'], ['Target', 'target_url'], ['VUs', 'vus'], ['Visits', 'visits_target'], ['Schedule', 0, x => x.interval_minutes ? `every ${x.interval_minutes}m` : 'manual'], ['', 0, x => `<button class="sm" data-run="${x.id}">Run now</button>`]])}</div>`; },
   async 'Network integrations'() { const a = await api('/integrations');
     const badge = x => `<span class="s-${x.status === 'ok' ? 'succeeded' : x.status === 'error' ? 'failed' : 'queued'}">${x.status.replace('_', ' ')}</span>`;
@@ -191,6 +194,11 @@ function renderNav() { const open = new Set(navOpen()); open.add(groupOf(cur));
 function toggleNav(g) { const o = navOpen(); const i = o.indexOf(g); if (i >= 0) o.splice(i, 1); else o.push(g); localStorage.navOpen = JSON.stringify(o); $('#nav').innerHTML = renderNav(); }
 
 let cur = location.hash.slice(1) ? decodeURIComponent(location.hash.slice(1)) : 'Overview';
+let livePollTimer = null;
+function armLivePoll(active) {
+  if (active && !livePollTimer) livePollTimer = setInterval(() => { if (!document.hidden) render(); }, 3000);
+  if (!active && livePollTimer) { clearInterval(livePollTimer); livePollTimer = null; }
+}
 async function render() {
   $('#nav').innerHTML = renderNav();
   $('#title').textContent = NAV_LABEL[cur] || cur.replace('◆ ', '');
