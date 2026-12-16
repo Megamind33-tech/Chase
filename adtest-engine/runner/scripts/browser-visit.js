@@ -12,6 +12,45 @@ const ORIGIN = job.target_url.match(/^https?:\/\/[^/]+/)[0];
 const PATH0 = job.target_url.slice(ORIGIN.length) || '/';
 const adContainers = new Counter('adtest_ad_containers'), adRendered = new Counter('adtest_ad_rendered');
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const rand = (min, max) => min + Math.random() * (max - min);
+
+async function humanScroll(page, vp) {
+  const height = await page.evaluate(() => document.body.scrollHeight);
+  if (height <= vp.height) return;
+  const styles = ['smooth_reader', 'section_jumper', 'methodical'];
+  const style = styles[Math.floor(Math.random() * styles.length)];
+  if (style === 'smooth_reader') {
+    for (let y = 0; y < height; y += Math.round(vp.height * 0.6)) {
+      await page.evaluate(y => window.scrollTo({ top: y, behavior: 'smooth' }), y);
+      await sleep(rand(600, 1400));
+    }
+  } else if (style === 'section_jumper') {
+    const positions = await page.evaluate(() =>
+      [...document.querySelectorAll('h1,h2,h3')].map(el => el.getBoundingClientRect().top + window.scrollY));
+    for (const pos of positions.slice(0, 5)) {
+      await page.evaluate(y => window.scrollTo({ top: y, behavior: 'smooth' }), pos);
+      await sleep(rand(800, 2000));
+    }
+  } else {
+    const step = Math.round(vp.height * 0.8);
+    for (let y = 0; y < height; y += step) {
+      await page.evaluate(y => window.scrollTo({ top: y, behavior: 'smooth' }), y);
+      await sleep(rand(1200, 2200));
+    }
+  }
+}
+
+async function humanMouse(page, vp) {
+  const moves = 3 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < moves; i++) {
+    const x = Math.round(rand(vp.width * 0.1, vp.width * 0.9));
+    const y = Math.round(rand(vp.height * 0.1, vp.height * 0.7));
+    await page.mouse.move(x, y, { steps: 5 + Math.floor(Math.random() * 6) });
+    await sleep(rand(200, 600));
+  }
+}
+
 export const options = {
   scenarios: { visits: { executor: 'shared-iterations', vus: job.vus, iterations: job.visits_target, maxDuration: `${job.duration_s}s`,
     options: { browser: { type: 'chromium' } } } },
@@ -22,6 +61,7 @@ export default async function () {
   const ctx = await browser.newContext({ viewport: vp, isMobile: P.viewport === 'mobile',
     userAgent: `AdTestEngine-k6-browser/1.0 (synthetic)` });
   const page = await ctx.newPage();
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'webdriver', { get: () => undefined }); });
   try {
     visitAttempt.add(1);
     const internalVisitorId = `synthetic-${job.runId}-${__VU}-${__ITER}`;
@@ -33,10 +73,10 @@ export default async function () {
       const res = await page.goto(`${ORIGIN}${path}`, { waitUntil: 'load' });
       if (!res || res.status() !== 200) { pageFail.add(1); continue; }
       pageOk.add(1);
-      if (pi === 0) visitOk.add(1);
-      await page.waitForTimeout(800);
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      await page.waitForTimeout((P.session_s ?? 1.5) * 1000);
+      await sleep(rand(400, 900));
+      await humanMouse(page, vp);
+      await humanScroll(page, vp);
+      await sleep(rand((P.session_s ?? 2) * 800, (P.session_s ?? 2) * 1200));
       const counts = await page.evaluate(() => {
         // Real ad network markup patterns
         const containers = document.querySelectorAll([

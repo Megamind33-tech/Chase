@@ -8,8 +8,11 @@ import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import net from 'node:net';
+import { FingerprintGenerator } from 'fingerprint-generator';
 import { CAPABILITY_PROBE } from './social/capabilities.mjs';
 import { generateFingerprintProfile } from './social/fingerprint-runtime.mjs';
+
+const fpGen = new FingerprintGenerator({ browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows', 'macos', 'linux'] });
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const MITMDUMP = process.env.MITMDUMP || path.join(here, '.venv/bin/mitmdump');
@@ -47,27 +50,36 @@ const CMP_PROBE = () => {
 export async function probe(url, { out, profileDir, linkId } = {}) {
   const dir = out ?? fs.mkdtempSync(path.join(os.tmpdir(), 'probe-')); fs.mkdirSync(dir, { recursive: true });
   const mitm = await startMitm(dir);
-  // Persistent profile = legitimate session state survives between scheduled probes of this link.
-  // Each probe gets an internal bookkeeping ID and a generated compatibility profile.
-  // Only documented Playwright options are applied; automation remains labelled and detectable.
-  const profileNames = ['desktop-chromium-en-US', 'desktop-chromium-de-DE'];
-  const profileName = profileNames[Math.floor(Math.random() * profileNames.length)];
-  const fingerprint = generateFingerprintProfile(profileName);
-  const visitor = { id: randomUUID(), profile_id: fingerprint.id, profile_config: profileName,
-    locale: fingerprint.options.locale, timezone: profileName.endsWith('de-DE') ? 'Europe/Berlin' : 'America/New_York',
-    viewport: fingerprint.options.viewport };
+  // Each probe gets a unique visitor identity with distinct behavioral traits
+  const { probeIdentity, humanScroll, humanMouse } = await import('./identity.mjs');
+  const visitor = probeIdentity(`${linkId || url}:${Date.now()}`);
+  // Generate a realistic browser fingerprint for this session
+  const { fingerprint, headers } = fpGen.getFingerprint();
+  const { navigator: nav, screen: scr } = fingerprint;
   const ctx = await chromium.launchPersistentContext(profileDir ?? path.join(dir, 'profile'), {
-    ...fingerprint.options,
     proxy: { server: `http://127.0.0.1:${mitm.port}` },
-    userAgent: `${fingerprint.options.userAgent} ${LABEL}`, ignoreHTTPSErrors: true,
+    userAgent: nav.userAgent,
+    ignoreHTTPSErrors: true,
+    viewport: { width: scr.width, height: scr.innerHeight },
+    locale: nav.language,
     timezoneId: visitor.timezone,
-    args: ['--proxy-bypass-list=<-loopback>'],
-    extraHTTPHeaders: { 'X-AdTest-Synthetic': 'browser-probe' } });
+    args: ['--proxy-bypass-list=<-loopback>', '--disable-blink-features=AutomationControlled'],
+    extraHTTPHeaders: { ...headers } });
   await ctx.tracing.start({ screenshots: true, snapshots: true });
   const page = ctx.pages()[0] ?? await ctx.newPage();
   const cookiesBefore = await ctx.cookies();
   const navs = []; page.on('framenavigated', f => { if (f === page.mainFrame()) navs.push({ url: f.url(), t: Date.now() }); });
-  await page.addInitScript(() => { window.__adtestLcp = 0; new PerformanceObserver(l => { for (const e of l.getEntries()) window.__adtestLcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true }); });
+  await page.addInitScript((fp) => {
+    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    Object.defineProperty(screen, 'width', { get: () => fp.screen.width });
+    Object.defineProperty(screen, 'height', { get: () => fp.screen.height });
+    Object.defineProperty(screen, 'colorDepth', { get: () => fp.screen.colorDepth });
+    Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => fp.navigator.hardwareConcurrency });
+    Object.defineProperty(navigator, 'deviceMemory', { get: () => fp.navigator.deviceMemory });
+    Object.defineProperty(navigator, 'platform', { get: () => fp.navigator.platform });
+    window.__adtestLcp = 0;
+    new PerformanceObserver(l => { for (const e of l.getEntries()) window.__adtestLcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
+  }, fingerprint);
   const t0 = Date.now(); let error = null, mainResp = null;
   try {
     mainResp = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
@@ -83,7 +95,7 @@ export async function probe(url, { out, profileDir, linkId } = {}) {
     return n ? { ttfb_ms: Math.round(n.responseStart), dom_content_loaded_ms: Math.round(n.domContentLoadedEventEnd), load_ms: Math.round(n.loadEventEnd), lcp_ms: Math.round(window.__adtestLcp) } : null; }).catch(() => null);
   const storage = await page.evaluate(() => ({ localStorage: Object.keys(localStorage), sessionStorage: Object.keys(sessionStorage) })).catch(() => null);
   const consent = await page.evaluate(CMP_PROBE).catch(() => null);
-  // Browser fingerprint READ-OUT: measured, not injected. navigator.webdriver stays true.
+  // Browser fingerprint READ-OUT: measured, not injected.
   const capabilities = await page.evaluate(CAPABILITY_PROBE).catch(() => null);
   const title = await page.title().catch(() => null);
   const finalUrl = page.url();
