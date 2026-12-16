@@ -96,6 +96,8 @@ try {
   ok('abnormal latency detected', slow.total_ms >= 3000 && ov.alerts.some(a => a.link_id === id.slow && a.type === 'abnormal_latency'), slow);
 
   // 6. scheduled monitoring via Cron → Queue → consumer
+  await runnerApi('/api/runner/register', { runnerId: 'probe-jnb-test', kind: 'browser-probe', region: 'jnb' });
+  await runnerApi('/api/runner/register', { runnerId: 'probe-lhr-test', kind: 'browser-probe', region: 'lhr' });
   const before = (await api('/api/smartlinks/history')).length;
   await api('/api/smartlinks', 'POST', { url: `${P}/sl/good`, provider: 'Scheduled', interval_minutes: 5 });
   await fetch(`${CP}/__scheduled?cron=*/5+*+*+*+*`); await sleep(5000);
