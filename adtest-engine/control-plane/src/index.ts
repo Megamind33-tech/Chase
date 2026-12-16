@@ -1,10 +1,11 @@
 import { ADAPTERS, parseCsv } from './adapters/registry';
 import { encryptJson, decryptJson } from './secrets';
+import { smartlinkApi, checkLink, scheduleDue, reportingDiscrepancies } from './smartlinks/routes';
 export { RunCoordinator } from './coordinator';
 
 export interface Env {
-  DB: D1Database; REPORTS: R2Bucket; JOBS: Queue<{ runId: string }>; COORDINATOR: DurableObjectNamespace; ASSETS: Fetcher;
-  ADMIN_PASSWORD: string; SESSION_SECRET: string; RUNNER_TOKEN: string; CREDENTIALS_KEY: string;
+  DB: D1Database; REPORTS: R2Bucket; JOBS: Queue<any>; COORDINATOR: DurableObjectNamespace; ASSETS: Fetcher;
+  ADMIN_PASSWORD: string; SESSION_SECRET: string; RUNNER_TOKEN: string; CREDENTIALS_KEY: string; SAFE_BROWSING_API_KEY?: string;
   RUNNER_COST_PER_HOUR_USD: string; COST_PER_1K_HTTP_VISITS_USD: string; COST_PER_1K_BROWSER_VISITS_USD: string;
 }
 
@@ -152,6 +153,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (!(await isAdmin(req, env))) return json({ error: 'unauthorized' }, 401);
 
   // ----- admin endpoints -----
+  if (p.startsWith('/api/smartlinks') || p.startsWith('/api/alerts/')) { const r = await smartlinkApi(req, env, p); if (r) return r; }
   if (p === '/api/overview') {
     const b = await budgetState(env);
     const runs = await env.DB.prepare(`SELECT status, COUNT(*) n, SUM(visits) v FROM runs GROUP BY status`).all();
@@ -310,8 +312,9 @@ export default {
       return env.ASSETS.fetch(req);
     } catch (e: any) { return json({ error: String(e?.message ?? e) }, 500); }
   },
-  async queue(batch: MessageBatch<{ runId: string }>, env: Env) {
+  async queue(batch: MessageBatch<any>, env: Env) {
     for (const msg of batch.messages) {
+      if (msg.body.kind === 'smartlink') { try { await checkLink(env, msg.body.linkId); msg.ack(); } catch { msg.retry({ delaySeconds: 60 }); } continue; }
       await coord(env).fetch('https://do/enqueue', { method: 'POST', body: JSON.stringify(msg.body) });
       msg.ack();
     }
@@ -326,6 +329,8 @@ export default {
     }
     await env.DB.prepare(`UPDATE runs SET status='failed', stop_reason='runner lease expired', finished_at=? WHERE status IN ('leased','running')
       AND started_at < ?`).bind(now(), new Date(Date.now() - 3 * 3600e3).toISOString()).run();
+    await scheduleDue(env);
+    if (new Date().getUTCHours() === 4 && new Date().getUTCMinutes() < 5) await reportingDiscrepancies(env);
     if (new Date().getUTCHours() === 3 && new Date().getUTCMinutes() < 5)
       for (const a of (await env.DB.prepare('SELECT network FROM integrations WHERE enabled=1').all<any>()).results)
         await syncNetwork(env, a.network).catch(() => {});
