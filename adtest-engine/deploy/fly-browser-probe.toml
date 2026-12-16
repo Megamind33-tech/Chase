@@ -1,0 +1,20 @@
+# Fly.io template for the browser-probe runner. Deploy one app per region so each records its own
+# measured location. Copy per region or use deploy/deploy-runners.sh.
+#   fly launch --no-deploy --copy-config --name adtest-probe-<region> --region <region>
+#   fly secrets set CONTROL_PLANE_URL=... RUNNER_TOKEN=... -a adtest-probe-<region>
+#   fly deploy -a adtest-probe-<region> --dockerfile browser-probe/Dockerfile
+app = "adtest-browser-probe"
+primary_region = "iad"
+
+[build]
+  dockerfile = "browser-probe/Dockerfile"
+
+[env]
+  # RUNNER_REGION is set per deploy by deploy-runners.sh to match the Fly region.
+  RUNNER_REGION = "iad"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "2gb"           # Chromium needs headroom
+
+# No public services: the runner polls the control plane outbound. No [[services]] block.

@@ -118,6 +118,9 @@ async function worker() {
   const CP = process.env.CONTROL_PLANE_URL, TOKEN = process.env.RUNNER_TOKEN, once = process.argv.includes('--once');
   const call = async (p, body) => { const r = await fetch(CP + p, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error(`${p} ${r.status} ${await r.text()}`); return r.json(); };
+  await call('/api/runner/register', { runnerId: os.hostname(), kind: 'browser-probe', region: REGION, version: '1.0' }).catch(() => {});
+  const beat = setInterval(() => call('/api/runner/register', { runnerId: os.hostname(), kind: 'browser-probe', region: REGION }).catch(() => {}), 60000);
+  if (once) clearInterval(beat);
   for (;;) {
     const { job } = await call('/api/runner/probe-lease', { runnerId: os.hostname(), region: REGION });
     if (job) {
@@ -126,6 +129,7 @@ async function worker() {
       const { dir, report } = await probe(job.url, { linkId: job.linkId, profileDir: profiles });
       const res = await call('/api/runner/probe-report', { linkId: job.linkId, probeId: job.probeId, report, har: JSON.parse(fs.readFileSync(path.join(dir, 'network.har'), 'utf8')) });
       console.log(`reported ${report.outcome} → ${report.final.url} (check ${res.check_id})`);
+      await call('/api/runner/register', { runnerId: os.hostname(), kind: 'browser-probe', region: REGION, jobDone: true }).catch(() => {});
     } else if (once) return console.log('no probe job'); else await sleep(5000);
     if (once) return;
   }

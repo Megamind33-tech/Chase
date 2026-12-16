@@ -55,12 +55,18 @@ const V = {
       <div class="card">${table(r, [['Label', 'ivt_label'], ['Signals', 'ivt_reasons'], ['Events', 'n']])}</div>`; },
   async 'Execution history'() { const r = await api('/runs');
     return `<div class="card">${table(r, [['Created', 0, x => x.created_at.slice(0, 16).replace('T', ' ')], ['Campaign', 'campaign'], ['Mode', 'mode'], ['Trigger', 'trigger'], ['Status', 0, st], ['Visits', 0, x => n(x.visits)], ['Cost', 0, x => usd(x.cost_usd)], ['Runner', 'runner_id'], ['Reason', 'stop_reason'], ['', 0, x => ['queued', 'leased', 'running'].includes(x.status) ? `<button class="sm ghost" data-stop="${x.id}">Stop</button>` : '']])}</div>`; },
-  async 'Infrastructure costs'() { const c = await api('/costs');
-    return `<div class="card"><h3>Budget</h3>${budgetBars(c.budget)}</div><br><div class="grid">${c.cost_per_1k.map(x => kpi(`Cost / 1k ${x.mode} visits`, x.per_1k_usd != null ? usd(x.per_1k_usd) : '—')).join('')}</div>
+  async 'Infrastructure costs'() { const c = await api('/costs'); const rr = await api('/runners');
+    return `<div class="grid">${rr.regions.map(g => kpi(`Region ${esc(g.region)}`, `${g.online}/${g.total} <span class="muted" style="font-size:13px">online</span>`, Object.entries(g.kinds).map(([k, n]) => `<span class="tag syn">${esc(k)}×${n}</span>`).join(''))).join('') || '<div class="card muted">No runners registered yet. Deploy with deploy/deploy-runners.sh.</div>'}</div>
+      <div class="card"><h3>Runners</h3>${table(rr.runners, [['Runner', 'id'], ['Kind', 'kind'], ['Region', 'region'], ['Status', 0, x => x.online ? '<span class="s-succeeded">online</span>' : '<span class="s-failed">offline</span>'], ['Jobs done', 'jobs_done'], ['Last seen', 0, x => x.last_seen.slice(0, 16).replace('T', ' ')]])}</div><br>
+      <div class="card"><h3>Budget</h3>${budgetBars(c.budget)}</div><br><div class="grid">${c.cost_per_1k.map(x => kpi(`Cost / 1k ${x.mode} visits`, x.per_1k_usd != null ? usd(x.per_1k_usd) : '—')).join('')}</div>
       <div class="card"><h3>Daily infrastructure spend</h3>${table(c.daily, [['Date', 'date'], ['USD', 0, x => usd(x.usd)]])}</div>`; },
   async Settings() { const s = await api('/settings');
-    return `<div class="card"><h3>Financial controls</h3>${form('settings', [['daily_budget_usd', 'Daily budget (USD)', 'number', s.daily_budget_usd], ['monthly_budget_usd', 'Monthly limit (USD)', 'number', s.monthly_budget_usd], ['max_vus', 'Max VUs', 'number', s.max_vus], ['max_visits_per_run', 'Max visits per run', 'number', s.max_visits_per_run]], 'Save')}
-      <p class="muted">When spend reaches either limit, new runs are blocked and running jobs are stopped at the next heartbeat.</p></div>`; },
+    return `<div class="grid wide">
+      <div class="card"><h3>Financial controls</h3>${form('settings', [['daily_budget_usd', 'Daily budget (USD)', 'number', s.daily_budget_usd], ['monthly_budget_usd', 'Monthly limit (USD)', 'number', s.monthly_budget_usd], ['max_vus', 'Max VUs per run', 'number', s.max_vus], ['max_visits_per_run', 'Max visits per run', 'number', s.max_visits_per_run]], 'Save financial controls')}
+        <p class="muted">When spend reaches either limit, new runs are blocked and running jobs are stopped at the next heartbeat. Per-run caps clamp what runners execute, whatever a campaign requests.</p></div>
+      <div class="card"><h3>Smartlink monitoring</h3>${form('settings', [['max_checks_per_tick', 'Max redirect checks per scheduled tick', 'number', s.max_checks_per_tick], ['default_check_interval_minutes', 'Default check interval (min)', 'number', s.default_check_interval_minutes], ['probe_interval_minutes', 'Default browser-probe interval (min)', 'number', s.probe_interval_minutes], ['check_retention_days', 'Check history retention (days)', 'number', s.check_retention_days]], 'Save monitoring settings')}
+        <p class="muted">The per-tick cap throttles outbound monitoring load; oldest-checked links are serviced first. History older than the retention window is pruned nightly. Checks always identify themselves and obey robots.txt.</p></div>
+    </div>`; },
 };
 
 // ---------------- Smartlink Intelligence ----------------
@@ -107,10 +113,26 @@ const st = x => `<span class="s-${x.status}">${x.status}</span>`;
 const budgetBars = b => [['Today', b.spentToday, b.daily], ['This month', b.spentMonth, b.monthly]].map(([l, s, m]) => { const p = Math.min(100, s / m * 100);
   return `<p>${l}: ${usd(s)} of ${usd(m)}</p><div class="bar"><i class="${p >= 100 ? 'bad' : ''}" style="width:${p}%"></i></div>`; }).join('') + (b.exceeded ? '<p class="err">Limit reached — testing suspended.</p>' : '');
 
+const NAV_GROUPS = [
+  ['Testing', ['Overview', 'Test campaigns', 'Traffic simulator', 'Browser testing', 'Performance analytics', 'Fraud detection lab', 'Execution history']],
+  ['Smartlink Intelligence', ['◆ Smartlink Overview', '◆ Link Registry', '◆ Redirect Explorer', '◆ Destination Intelligence', '◆ Geographic Monitoring', '◆ Performance Analytics', '◆ Anomaly Detection', '◆ Monitoring History', '◆ Smartlink Analyst']],
+  ['Revenue & reporting', ['Network integrations', '◆ Provider Integrations', 'Reconciliation']],
+  ['Operations', ['Infrastructure costs', 'Settings']],
+];
+const NAV_LABEL = { 'Infrastructure costs': 'Infrastructure', 'Performance analytics': 'Performance', '◆ Provider Integrations': 'Provider reporting' };
+function groupOf(key) { const g = NAV_GROUPS.find(([, ks]) => ks.includes(key)); return g ? g[0] : NAV_GROUPS[0][0]; }
+function navOpen() { try { return JSON.parse(localStorage.navOpen || 'null') || [groupOf(cur)]; } catch { return [groupOf(cur)]; } }
+function renderNav() { const open = new Set(navOpen()); open.add(groupOf(cur));
+  return NAV_GROUPS.map(([g, keys]) => { const isOpen = open.has(g);
+    return `<div class="navg"><button class="navh ${isOpen ? 'open' : ''}" data-navg="${esc(g)}"><span>${esc(g)}</span><span class="chev">${isOpen ? '▾' : '▸'}</span></button>`
+      + `<div class="navitems" ${isOpen ? '' : 'hidden'}>` + keys.filter(k => V[k]).map(k => `<a href="#${encodeURIComponent(k)}" class="${k === cur ? 'on' : ''}">${esc(NAV_LABEL[k] || k.replace('◆ ', ''))}</a>`).join('') + `</div></div>`;
+  }).join(''); }
+function toggleNav(g) { const o = navOpen(); const i = o.indexOf(g); if (i >= 0) o.splice(i, 1); else o.push(g); localStorage.navOpen = JSON.stringify(o); $('#nav').innerHTML = renderNav(); }
+
 let cur = location.hash.slice(1) ? decodeURIComponent(location.hash.slice(1)) : 'Overview';
 async function render() {
-  $('#nav').innerHTML = Object.keys(V).map(k => `${k === '◆ Smartlink Overview' ? '<div class="navh">Smartlink Intelligence</div>' : ''}<a href="#${encodeURIComponent(k)}" class="${k === cur ? 'on' : ''}">${k.replace('◆ ', '')}</a>`).join('');
-  $('#title').textContent = cur.replace('◆ ', '');
+  $('#nav').innerHTML = renderNav();
+  $('#title').textContent = NAV_LABEL[cur] || cur.replace('◆ ', '');
   try { $('#view').innerHTML = await V[cur](); const b = (await api('/costs')).budget;
     $('#budgetPill').textContent = `${usd(b.spentToday)} / ${usd(b.daily)} today`; $('#budgetPill').className = 'pill' + (b.exceeded ? ' bad' : ''); }
   catch (e) { $('#view').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
@@ -130,7 +152,9 @@ document.addEventListener('submit', async e => { const f = e.target, d = fd(f); 
     if (f.id === 'fpImport') { const csv = prompt('Paste first-party CSV: date,sessions,ad_requests,clicks'); if (csv) alert(JSON.stringify(await api(`/firstparty/${d.network}/import-csv`, { method: 'POST', body: csv }))); }
     if (f.id === 'settings') await api('/settings', { method: 'PUT', body: d });
     render(); } catch (err) { alert(err.message); } });
-document.addEventListener('click', async e => { const t = e.target.dataset; if (!t) return;
+document.addEventListener('click', async e => {
+  const ng = e.target.closest && e.target.closest('[data-navg]'); if (ng) { toggleNav(ng.dataset.navg); return; }
+  const t = e.target.dataset; if (!t) return;
   try { if (t.run) { const r = await api(`/campaigns/${t.run}/run`, { method: 'POST' }); alert(`Run ${r.status}${r.reason ? ': ' + r.reason : ''} (est. ${usd(r.estimate_usd)})`); }
     if (t.stop) await api(`/runs/${t.stop}/stop`, { method: 'POST' });
     if (t.verify) alert((await api(`/targets/${encodeURIComponent(t.verify)}/verify`, { method: 'POST' })).verified ? 'Verified' : 'Verification failed');

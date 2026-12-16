@@ -125,8 +125,10 @@ export async function scheduleDue(env: Env) {
       AND (last_probe_at IS NULL OR strftime('%s','now') - strftime('%s', last_probe_at) >= probe_interval_minutes*60 - 30)
       AND NOT EXISTS (SELECT 1 FROM smartlink_probes p WHERE p.link_id=s.id AND p.status IN ('queued','leased'))`).run();
   await env.DB.prepare(`UPDATE smartlinks SET last_probe_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id IN (SELECT link_id FROM smartlink_probes WHERE status='queued')`).run();
+  const cap = +(((await env.DB.prepare(`SELECT value FROM settings WHERE key='max_checks_per_tick'`).first<{ value: string }>())?.value) ?? '') || 500;
   const due = (await env.DB.prepare(`SELECT id FROM smartlinks WHERE enabled=1 AND (last_checked_at IS NULL OR
-      strftime('%s','now') - strftime('%s', last_checked_at) >= interval_minutes*60 - 30)`).all<{ id: string }>()).results;
+      strftime('%s','now') - strftime('%s', last_checked_at) >= interval_minutes*60 - 30)
+      ORDER BY last_checked_at IS NOT NULL, last_checked_at LIMIT ?`).bind(cap).all<{ id: string }>()).results;
   if (due.length) await env.JOBS.sendBatch(due.map(d => ({ body: { kind: 'smartlink', linkId: d.id } })));
   return due.length;
 }

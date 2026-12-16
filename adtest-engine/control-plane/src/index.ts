@@ -37,7 +37,9 @@ export function runCost(env: Env, mode: string, visits: number, elapsedS: number
 }
 async function settings(env: Env) {
   const { results } = await env.DB.prepare('SELECT key,value FROM settings').all<{ key: string; value: string }>();
-  return Object.fromEntries(results.map(r => [r.key, r.value]));
+  const defaults = { daily_budget_usd: '50', monthly_budget_usd: '1000', max_vus: '200', max_visits_per_run: '50000',
+    max_checks_per_tick: '500', check_retention_days: '90', default_check_interval_minutes: '60', probe_interval_minutes: '1440' };
+  return { ...defaults, ...Object.fromEntries(results.map(r => [r.key, r.value])) };
 }
 async function spend(env: Env) {
   const d = today(), m = d.slice(0, 7);
@@ -93,6 +95,14 @@ async function createRun(env: Env, campaignId: string, trigger: string) {
   return { id, status, reason, estimate_usd: est };
 }
 const coord = (env: Env) => env.COORDINATOR.get(env.COORDINATOR.idFromName('global'));
+async function registerRunner(env: Env, b: { runnerId?: string; kind?: string; region?: string; version?: string; jobDone?: boolean }) {
+  if (!b.runnerId) return;
+  await env.DB.prepare(`INSERT INTO runners (id, kind, region, version, first_seen, last_seen, jobs_done, last_job_at)
+    VALUES (?1,?2,?3,?4,?5,?5,?6,?7)
+    ON CONFLICT(id) DO UPDATE SET last_seen=?5, region=?3, kind=?2, version=COALESCE(?4,runners.version),
+      jobs_done=runners.jobs_done+?6, last_job_at=COALESCE(?7,runners.last_job_at)`)
+    .bind(b.runnerId, b.kind ?? 'k6', b.region ?? 'unspecified', b.version ?? null, now(), b.jobDone ? 1 : 0, b.jobDone ? now() : null).run();
+}
 
 // ---------- HTTP ----------
 async function api(req: Request, env: Env, url: URL): Promise<Response> {
@@ -109,8 +119,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (p.startsWith('/api/runner/')) {
     if (!isRunner(req, env)) return json({ error: 'unauthorized' }, 401);
     if (p.startsWith('/api/runner/probe-')) { const r = await probeRunnerApi(req, env, p); if (r) return r; }
+    if (p === '/api/runner/register') { const b = await req.json<any>(); await registerRunner(env, b); return json({ ok: true }); }
     const body = M === 'POST' ? await req.json<any>() : {};
     if (p === '/api/runner/lease') {
+      await registerRunner(env, { runnerId: body.runnerId, kind: 'k6', region: body.region });
       if ((await budgetState(env)).exceeded) return json({ job: null, reason: 'budget' });
       const r = await coord(env).fetch('https://do/lease', { method: 'POST', body: JSON.stringify({ runnerId: body.runnerId }) });
       const { runId } = await r.json<any>(); if (!runId) return json({ job: null });
@@ -135,6 +147,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       return json({ stop: !!flag.stop, reason: flag.reason ?? null });
     }
     if (p === '/api/runner/complete') {
+      await registerRunner(env, { runnerId: body.runnerId, kind: 'k6', region: body.region, jobDone: true });
       const run = await env.DB.prepare('SELECT r.*, c.mode FROM runs r JOIN campaigns c ON c.id=r.campaign_id WHERE r.id=?').bind(body.runId).first<any>();
       if (!run) return json({ error: 'unknown run' }, 404);
       const m = body.metrics ?? {};
@@ -242,6 +255,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if ((m = /^\/api\/integrations\/(\w+)\/history$/.exec(p)))
     return json((await env.DB.prepare('SELECT * FROM integration_syncs WHERE network=? ORDER BY id DESC LIMIT 50').bind(m[1]).all()).results);
+  if (p === '/api/runners') {
+    const rows = (await env.DB.prepare(`SELECT *, (strftime('%s','now') - strftime('%s', last_seen)) AS seconds_since FROM runners ORDER BY region, kind`).all<any>()).results;
+    const runners = rows.map(r => ({ ...r, online: r.seconds_since < 120 }));
+    const byRegion: Record<string, any> = {};
+    for (const r of runners) { const g = (byRegion[r.region] ??= { region: r.region, total: 0, online: 0, kinds: {} });
+      g.total++; if (r.online) g.online++; g.kinds[r.kind] = (g.kinds[r.kind] || 0) + 1; }
+    return json({ runners, regions: Object.values(byRegion) });
+  }
   if (p === '/api/reconciliation') { const u = new URL(req.url); return json(await reconcile(env, { network: u.searchParams.get('network') ?? undefined, days: +(u.searchParams.get('days') ?? 30) })); }
   if (p === '/api/firstparty' && M === 'GET') return json((await env.DB.prepare('SELECT * FROM first_party_analytics ORDER BY date DESC LIMIT 400').all()).results);
   if ((m = /^\/api\/firstparty\/(\w+)\/import-csv$/.exec(p)) && M === 'POST') {
@@ -261,7 +282,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (p === '/api/settings' && M === 'GET') return json(await settings(env));
   if (p === '/api/settings' && M === 'PUT') {
-    const b = await req.json<Record<string, string>>(); const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run'];
+    const b = await req.json<Record<string, string>>(); const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes'];
     await env.DB.batch(Object.entries(b).filter(([k]) => allowed.includes(k)).map(([k, v]) => env.DB.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').bind(k, String(+v))));
     return json(await settings(env));
   }
@@ -343,6 +364,12 @@ export default {
     await env.DB.prepare(`UPDATE runs SET status='failed', stop_reason='runner lease expired', finished_at=? WHERE status IN ('leased','running')
       AND started_at < ?`).bind(now(), new Date(Date.now() - 3 * 3600e3).toISOString()).run();
     await scheduleDue(env);
+    if (new Date().getUTCHours() === 2 && new Date().getUTCMinutes() < 5) {
+      const days = +((await settings(env)).check_retention_days) || 90;
+      const cutoff = new Date(Date.now() - days * 86400e3).toISOString();
+      await env.DB.prepare('DELETE FROM smartlink_hops WHERE check_id IN (SELECT id FROM smartlink_checks WHERE ts < ?)').bind(cutoff).run();
+      await env.DB.prepare('DELETE FROM smartlink_checks WHERE ts < ?').bind(cutoff).run();
+    }
     if (new Date().getUTCHours() === 4 && new Date().getUTCMinutes() < 5) await reportingDiscrepancies(env);
     if (new Date().getUTCHours() === 3 && new Date().getUTCMinutes() < 5)
       for (const a of (await env.DB.prepare('SELECT network FROM integrations WHERE enabled=1').all<any>()).results)

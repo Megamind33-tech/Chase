@@ -30,5 +30,10 @@ services:
       - probe-profiles:/app/.profiles                 # persist per-link browser sessions across restarts
     restart: unless-stopped
 
+# To run extra regions locally, copy the browser-probe service with a different RUNNER_REGION, e.g.:
+#   browser-probe-eu:
+#     build: { context: ./browser-probe, dockerfile: Dockerfile }
+#     environment: { CONTROL_PLANE_URL: ..., RUNNER_TOKEN: ..., RUNNER_REGION: eu-west }
+# In production, deploy one app per region with deploy/deploy-runners.sh (Fly.io).
 volumes:
   probe-profiles:

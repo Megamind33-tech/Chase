@@ -33,6 +33,19 @@ docker build -f browser-probe/Dockerfile   -t adtest-browser-probe browser-probe
 For geographic comparison, run the browser-probe (and k6) runners in several regions, each with its
 own `RUNNER_REGION`. Each check records the region it ran from; no location is simulated.
 
+### Multi-region fleet (Fly.io)
+`deploy/deploy-runners.sh` deploys one Fly app per region × kind, passing each the right
+`RUNNER_REGION`. Edit the `REGIONS` and `KINDS` lists at the top of the script, then:
+```bash
+export CONTROL_PLANE_URL=https://<your-worker-host>
+export RUNNER_TOKEN=<the RUNNER_TOKEN secret>
+./deploy/deploy-runners.sh          # loops REGIONS x KINDS, one `fly deploy` each
+```
+The Fly app templates are `deploy/fly-k6-runner.toml` and `deploy/fly-browser-probe.toml`.
+On boot each runner calls `POST /api/runner/register` and heartbeats every 60 s; the control
+plane lists them under **Operations -> Infrastructure**, grouped by region, with online/offline
+status (a runner is online if its last heartbeat was within 120 s) and jobs completed.
+
 ## 3. Verify
 - Open the Worker URL, sign in with `ADMIN_PASSWORD`.
 - Add an authorised target and serve its token at `/.well-known/adtest-verify.txt`.

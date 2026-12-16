@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os 
 const CP = process.env.CONTROL_PLANE_URL || 'http://127.0.0.1:8787';
 const TOKEN = process.env.RUNNER_TOKEN; const K6 = process.env.K6_BIN || 'k6';
 const ID = process.env.RUNNER_ID || `${os.hostname()}-${process.pid}`;
+const REGION = process.env.RUNNER_REGION || 'unspecified';
 const ONCE = process.argv.includes('--once');
 const ALLOW_HTTP = process.env.ALLOW_HTTP_TARGETS === '1';   // dev only (local lab site)
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -65,15 +66,18 @@ async function runJob(job) {
 
 async function main() {
   if (!TOKEN) throw new Error('RUNNER_TOKEN required');
-  log(`runner ${ID} → ${CP}`);
+  log(`runner ${ID} (${REGION}) → ${CP}`);
+  await cp('/api/runner/register', { runnerId: ID, kind: 'k6', region: REGION, version: '1.0' }).catch(() => {});
+  const beat = setInterval(() => cp('/api/runner/register', { runnerId: ID, kind: 'k6', region: REGION }).catch(() => {}), 60000);
+  if (ONCE) clearInterval(beat);
   for (;;) {
     let job = null;
-    try { ({ job } = await cp('/api/runner/lease', { runnerId: ID })); } catch (e) { log('lease error', e.message); }
+    try { ({ job } = await cp('/api/runner/lease', { runnerId: ID, region: REGION })); } catch (e) { log('lease error', e.message); }
     if (job) {
       log(`job ${job.runId} ${job.mode} ${job.visits_target} visits @ ${job.vus} VUs → ${job.target_url}`);
       let result;
       try { result = await runJob(job); } catch (e) { result = { status: 'failed', stop_reason: e.message, metrics: {} }; log('job failed:', e.message); }
-      const r = await cp('/api/runner/complete', { runId: job.runId, runnerId: ID, ...result });
+      const r = await cp('/api/runner/complete', { runId: job.runId, runnerId: ID, region: REGION, ...result });
       log(`job ${job.runId} ${result.status} visits=${result.metrics.visits ?? 0} cost=$${r.cost_usd}`);
       if (ONCE) return;
     } else { if (ONCE) return log('no job'); await sleep(5000); }

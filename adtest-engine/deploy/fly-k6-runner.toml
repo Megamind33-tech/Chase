@@ -1,0 +1,13 @@
+# Fly.io template for the k6 runner. One app per region.
+app = "adtest-k6-runner"
+primary_region = "iad"
+
+[build]
+  dockerfile = "runner/Dockerfile"
+
+[env]
+  RUNNER_REGION = "iad"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "1gb"
