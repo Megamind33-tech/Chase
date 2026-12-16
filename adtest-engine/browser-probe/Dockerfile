@@ -4,7 +4,7 @@ FROM node:22-bookworm-slim
 
 # System deps: Python for mitmproxy, plus the libraries Chromium needs.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 python3-venv ca-certificates \
+      python3 python3-venv ca-certificates gosu \
       libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 \
       libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 libpango-1.0-0 libcairo2 \
     && rm -rf /var/lib/apt/lists/*
@@ -32,9 +32,10 @@ COPY . .
 
 # Non-root. Persistent per-link browser profiles live under /app/.profiles (mount a volume to keep them).
 RUN useradd -m probe && mkdir -p /app/.profiles /app/.mitmproxy && chown -R probe /app
-USER probe
+USER root
 
+# The Fly volume masks the image's pre-created directory. Repair ownership at boot, then drop privileges.
 # Control plane + auth come from the environment:
 #   CONTROL_PLANE_URL, RUNNER_TOKEN, RUNNER_REGION
 ENV RUNNER_REGION=unspecified
-CMD ["node", "probe.mjs", "worker"]
+CMD ["sh", "-c", "mkdir -p /app/.profiles /app/.mitmproxy && chown -R probe:probe /app/.profiles /app/.mitmproxy && exec gosu probe node probe.mjs worker"]

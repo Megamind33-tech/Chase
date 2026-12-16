@@ -15,6 +15,8 @@ services:
     environment:
       CONTROL_PLANE_URL: ${CONTROL_PLANE_URL:?set CONTROL_PLANE_URL}
       RUNNER_TOKEN: ${RUNNER_TOKEN:?set RUNNER_TOKEN}
+      ADTEST_K6_MITM: ${ADTEST_K6_MITM:-0}
+      RUNNER_REGION: ${RUNNER_REGION:-local}
       RUNNER_ID: k6-${HOSTNAME:-local}
     restart: unless-stopped
 

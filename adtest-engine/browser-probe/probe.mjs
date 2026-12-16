@@ -6,8 +6,10 @@
 //   node probe.mjs worker            # lease probe jobs from the control plane
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import net from 'node:net';
 import { CAPABILITY_PROBE } from './social/capabilities.mjs';
+import { generateFingerprintProfile } from './social/fingerprint-runtime.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const MITMDUMP = process.env.MITMDUMP || path.join(here, '.venv/bin/mitmdump');
@@ -45,17 +47,21 @@ const CMP_PROBE = () => {
 export async function probe(url, { out, profileDir, linkId } = {}) {
   const dir = out ?? fs.mkdtempSync(path.join(os.tmpdir(), 'probe-')); fs.mkdirSync(dir, { recursive: true });
   const mitm = await startMitm(dir);
-  const ua = (await (async () => { const b = await chromium.launch(); const v = await b.newPage().then(p => p.evaluate(() => navigator.userAgent)); await b.close(); return v; })()) + ' ' + LABEL;
   // Persistent profile = legitimate session state survives between scheduled probes of this link.
-  // Each probe gets a unique visitor identity with distinct behavioral traits
-  const { probeIdentity, applyToContext, humanScroll, humanMouse } = await import('./identity.mjs');
-  const visitor = probeIdentity(`${linkId || url}:${Date.now()}`);
+  // Each probe gets an internal bookkeeping ID and a generated compatibility profile.
+  // Only documented Playwright options are applied; automation remains labelled and detectable.
+  const profileNames = ['desktop-chromium-en-US', 'desktop-chromium-de-DE'];
+  const profileName = profileNames[Math.floor(Math.random() * profileNames.length)];
+  const fingerprint = generateFingerprintProfile(profileName);
+  const visitor = { id: randomUUID(), profile_id: fingerprint.id, profile_config: profileName,
+    locale: fingerprint.options.locale, timezone: profileName.endsWith('de-DE') ? 'Europe/Berlin' : 'America/New_York',
+    viewport: fingerprint.options.viewport };
   const ctx = await chromium.launchPersistentContext(profileDir ?? path.join(dir, 'profile'), {
-    proxy: { server: `http://127.0.0.1:${mitm.port}` }, userAgent: ua, ignoreHTTPSErrors: true, // mitmproxy validates upstream TLS itself
-    viewport: visitor.viewport,
-    locale: visitor.locale,
+    ...fingerprint.options,
+    proxy: { server: `http://127.0.0.1:${mitm.port}` },
+    userAgent: `${fingerprint.options.userAgent} ${LABEL}`, ignoreHTTPSErrors: true,
     timezoneId: visitor.timezone,
-    args: ['--proxy-bypass-list=<-loopback>'],   // route loopback test fixtures through mitmproxy too
+    args: ['--proxy-bypass-list=<-loopback>'],
     extraHTTPHeaders: { 'X-AdTest-Synthetic': 'browser-probe' } });
   await ctx.tracing.start({ screenshots: true, snapshots: true });
   const page = ctx.pages()[0] ?? await ctx.newPage();
@@ -66,10 +72,9 @@ export async function probe(url, { out, profileDir, linkId } = {}) {
   try {
     mainResp = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
     await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
-    // Human-like behavior: scroll and mouse movement unique to this visitor
-    await humanScroll(page, visitor).catch(() => {});
-    await humanMouse(page, visitor).catch(() => {});
-    await sleep(visitor.dwell_s * 1000 * (0.7 + Math.random() * 0.6));
+    // Deterministic lazy-load check; no human-behaviour imitation or interaction with page controls.
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
+    await sleep(500);
   }
   catch (e) { error = String(e.message).split('\n')[0]; }
   // HTTP redirect chain as Playwright sees it (request.redirectedFrom), complemented by JS/meta navigations.
@@ -94,8 +99,10 @@ export async function probe(url, { out, profileDir, linkId } = {}) {
     kind: f.status >= 300 && f.status < 400 ? 'http' : n < docs.length - 1 ? 'browser_navigation' : 'final', location_header: f.location ?? null, error: f.error ?? null }));
   const report = {
     tool: { playwright: (await import('playwright/package.json', { with: { type: 'json' } })).default.version, mitmproxy: 'mitmdump', label: LABEL },
-    visitor: { id: visitor.id, locale: visitor.locale, timezone: visitor.timezone, viewport: visitor.viewport,
-      scroll_style: visitor.scroll_style, mouse_style: visitor.mouse_style, dwell_s: visitor.dwell_s },
+    visitor: { id: visitor.id, profile_id: visitor.profile_id, profile_config: visitor.profile_config,
+      locale: visitor.locale, timezone: visitor.timezone, viewport: visitor.viewport },
+    fingerprint_profile: { id: fingerprint.id, config_name: fingerprint.configName, applied_fields: fingerprint.appliedFields,
+      observed_only_fields: fingerprint.observedOnlyFields },
     link_id: linkId ?? null, start_url: url, location: `runner:${REGION}`, location_kind: 'declared_runner_region',
     started_at: new Date(t0).toISOString(), total_ms: Date.now() - t0, error,
     final: { url: finalUrl, domain: domainOf(finalUrl), status: mainResp?.status() ?? null, title },

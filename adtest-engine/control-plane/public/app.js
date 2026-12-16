@@ -69,7 +69,7 @@ const V = {
   async 'Browser testing'() { const r = (await api('/runs')).filter(x => x.mode === 'browser');
     return `<div class="card"><h3>Browser runs (k6 browser / Chromium)</h3>${table(r, [['Campaign', 'campaign'], ['Status', 0, st], ['Pages OK', 'page_ok'], ['Ad slots rendered', 'ad_containers_rendered'], ['LCP p90', 0, x => x.lcp_p90_ms ? Math.round(x.lcp_p90_ms) + ' ms' : '—'], ['When', 0, x => x.created_at.slice(0, 16).replace('T', ' ')]])}</div>`; },
   async 'Performance analytics'() { const r = (await api('/runs')).filter(x => x.status === 'succeeded' || x.status === 'stopped');
-    return `<div class="card"><h3>Per-run metrics ${SYN}</h3>${table(r, [['Campaign', 'campaign'], ['Visits', 0, x => n(x.visits)], ['HTTP reqs', 0, x => n(x.http_reqs)], ['HTTP failed', 'http_failed'], ['p95', 0, x => x.p95_ms ? x.p95_ms.toFixed(1) + ' ms' : '—'], ['Page OK/fail', 0, x => `${n(x.page_ok)} / ${n(x.page_fail)}`], ['Ad containers', 0, x => n(x.ad_containers_rendered)], ['Ad req failures', 'ad_request_failures'], ['', 0, x => `<a href="/api/runs/${x.id}/report" target="_blank">report</a>`]])}</div><br>
+    return `<div class="card"><h3>Per-run metrics ${SYN}</h3>${table(r, [['Campaign', 'campaign'], ['Visits', 0, x => n(x.visits)], ['HTTP reqs', 0, x => n(x.http_reqs)], ['HTTP failed', 'http_failed'], ['p95', 0, x => x.p95_ms ? x.p95_ms.toFixed(1) + ' ms' : '—'], ['Page OK/fail', 0, x => `${n(x.page_ok)} / ${n(x.page_fail)}`], ['Ad containers', 0, x => n(x.ad_containers_rendered)], ['Ad req failures', 'ad_request_failures'], ['', 0, x => `<a href="/api/runs/${x.id}/report" target="_blank">report</a> ${x.network_har_key ? `· <a href="/api/runs/${x.id}/network-har" target="_blank">HAR</a>` : ''}`]])}</div><br>
       <div class="card"><h3>Real advertising statistics ${REAL}</h3>${table(await api('/revenue'), [['Network', 'network'], ['Date', 'date'], ['Impressions', 'impressions'], ['Clicks', 'clicks'], ['Revenue', 0, x => `${(+x.revenue_usd).toFixed(2)} ${esc(x.currency || 'USD')}`], ['Source', 'source']])}</div>`; },
   async Reconciliation() { const r = await api('/reconciliation?days=60');
     const sevCls = s => s === 'critical' ? 's-failed' : s === 'warning' ? 's-stopped' : s === 'ok' ? 's-succeeded' : 'muted';
@@ -90,7 +90,7 @@ const V = {
     return `<div class="card">${table(r, [['Created', 0, x => x.created_at.slice(0, 16).replace('T', ' ')], ['Campaign', 'campaign'], ['Mode', 'mode'], ['Trigger', 'trigger'], ['Status', 0, st], ['Visits', 0, x => n(x.visits)], ['Cost', 0, x => usd(x.cost_usd)], ['Runner', 'runner_id'], ['Reason', 'stop_reason'], ['', 0, x => ['queued', 'leased', 'running'].includes(x.status) ? `<button class="sm ghost" data-stop="${x.id}">Stop</button>` : '']])}</div>`; },
   async 'Infrastructure costs'() { const c = await api('/costs'); const rr = await api('/runners');
     return `<div class="grid">${rr.regions.map(g => kpi(`Region ${esc(g.region)}`, `${g.online}/${g.total} <span class="muted" style="font-size:13px">online</span>`, Object.entries(g.kinds).map(([k, n]) => `<span class="tag syn">${esc(k)}×${n}</span>`).join(''))).join('') || '<div class="card muted">No runners registered yet. Deploy with deploy/deploy-runners.sh.</div>'}</div>
-      <div class="card"><h3>Runners</h3>${table(rr.runners, [['Runner', 'id'], ['Kind', 'kind'], ['Region', 'region'], ['Status', 0, x => x.online ? '<span class="s-succeeded">online</span>' : '<span class="s-failed">offline</span>'], ['Jobs done', 'jobs_done'], ['Last seen', 0, x => x.last_seen.slice(0, 16).replace('T', ' ')]])}</div><br>
+      <div class="card"><h3>Runners</h3>${table(rr.runners, [['Runner', 'id'], ['Kind', 'kind'], ['Region', 0, x => esc(x.region || x.requested_region || 'waiting for runner')], ['Status', 0, x => x.online ? '<span class="s-succeeded">online</span>' : '<span class="s-failed">offline</span>'], ['Jobs done', 'jobs_done'], ['Last seen', 0, x => x.last_seen.slice(0, 16).replace('T', ' ')]])}</div><br>
       <div class="card"><h3>Budget</h3>${budgetBars(c.budget)}</div><br><div class="grid">${c.cost_per_1k.map(x => kpi(`Cost / 1k ${x.mode} visits`, x.per_1k_usd != null ? usd(x.per_1k_usd) : '—')).join('')}</div>
       <div class="card"><h3>Daily infrastructure spend</h3>${table(c.daily, [['Date', 'date'], ['USD', 0, x => usd(x.usd)]])}</div>`; },
   async Settings() { const s = await api('/settings');
@@ -143,7 +143,7 @@ SL['Link Registry'] = async () => { const l = await api('/smartlinks');
     <button class="sm ghost" data-slbulk="delete-disabled">🗑 Delete disabled</button>
     <span class="muted" style="font-size:12px">${l.length} links registered</span></div><br>
   <div class="card">${table(l, [['Provider', 'provider'], ['Campaign', 'campaign'], ['URL', 0, x => `<span class="mono">${esc(x.url)}</span>`], ['Labels', 'labels'], ['Owner', 'owner'], ['Every', 0, x => x.interval_minutes >= 1440 ? 'daily' : x.interval_minutes + ' min'], ['Last', 0, x => slOut(x.last_outcome)], ['Destination', 'last_domain'], ['Avail.', 0, x => x.availability_pct != null ? x.availability_pct + '%' : '—'], ['Alerts', 'open_alerts'],
-    ['', 0, x => `<button class="sm" data-slcheck="${x.id}">Check now</button> <a class="sm" style="text-decoration:none" href="/api/smartlinks/${x.id}/link-report.html" target="_blank">Report</a> <button class="sm ghost" data-sltoggle="${x.id}" data-en="${x.enabled}">${x.enabled ? 'Pause' : 'Resume'}</button>`]])}</div>`; };
+    ['', 0, x => `<button class="sm" data-slcheck="${x.id}">Check now</button> <button class="sm ghost" data-slprobe="${x.id}">Browser probe</button> <a class="sm" style="text-decoration:none" href="/api/smartlinks/${x.id}/link-report.html" target="_blank">Report</a> <button class="sm ghost" data-sltoggle="${x.id}" data-en="${x.enabled}">${x.enabled ? 'Pause' : 'Resume'}</button>`]])}</div>`; };
 SL['Redirect Explorer'] = async () => { const h = await api('/smartlinks/history'); const sel = +(sessionStorage.slcheck || h[0]?.id || 0);
   const hops = sel ? await api(`/smartlinks/checks/${sel}/hops`) : [];
   return `<div class="card"><h3>Check #${sel || '—'} redirect chain</h3>${hops.length ? `<ol class="chain">${hops.map(x => `<li><span class="code c${String(x.status ?? 'x')[0]}">${x.status ?? '×'}</span> <b>${esc(x.domain)}</b> <span class="muted">${x.latency_ms} ms · ${x.kind}</span><div class="mono muted">${esc(x.url)}</div></li>`).join('')}</ol>` : '<p class="muted">Select a check below.</p>'}</div><br>
@@ -162,6 +162,25 @@ SL['Anomaly Detection'] = async () => { const o = await api('/smartlinks/overvie
   return `<div class="card">${table(o.alerts, [['When', 0, x => t16(x.created_at)], ['Severity', 0, x => sev(x.severity)], ['Type', 'type'], ['Link / provider', 0, x => esc(x.url || x.provider || '')], ['What happened', 'message'], ['Recommended action', 'recommendation'],
     ['', 0, x => x.resolved_at ? `<span class="muted">resolved ${t16(x.resolved_at)}</span>` : `${x.type === 'destination_change' ? `<button class="sm" data-slaccept="${x.link_id}">Accept destination</button> ` : ''}<button class="sm ghost" data-resolve="${x.id}">Resolve</button>`]])}</div>`; };
 SL['Provider Integrations'] = () => V['Network integrations']();
+SL['Checker Comparison'] = async () => {
+  const rows = await api('/smartlinks/checker-results');
+  return `<div class="card"><h3>Independent link-checker comparison</h3>
+    <p class="muted">Siemens is an independent cached HTTP-health signal. Chase's native result remains the source of redirect-hop history. A disagreement is evidence to investigate, not an automatic override.</p>
+    ${table(rows, [['Checked', 0, x => t16(x.checked_at)], ['Provider', 'provider'], ['URL', 0, x => `<span class="mono">${esc(x.url)}</span>`], ['Chase', 'native_outcome'], ['Siemens', 0, x => `<b>${esc(x.status)}</b>`], ['HTTP', 'http_status'], ['Error', 'error'], ['Service', 0, x => esc(x.service_url)]])}
+    ${rows.length ? '' : '<p class="muted">No Siemens results yet. Configure SIEMENS_LINK_CHECKER_URL and run a Smartlink check.</p>'}
+  </div>`;
+};
+SL['Browser Probe Reports'] = async () => {
+  const probes = await api('/smartlinks/probes');
+  const queued = probes.filter(x => x.status === 'queued').length;
+  const leased = probes.filter(x => x.status === 'leased').length;
+  const done = probes.filter(x => x.status === 'done').length;
+  return `<div class="grid">${kpi('Browser probes', n(probes.length))}${kpi('Queued', n(queued))}${kpi('Running', n(leased))}${kpi('Completed', n(done))}</div>
+    <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h3>Playwright + mitmproxy evidence</h3><button class="sm ghost" data-probesrefresh>Refresh</button></div>
+    <p class="muted">Reports include redirect hops, browser profile measurements, consent signals, performance, cookies and network evidence. HAR files are stored in R2.</p>
+    ${table(probes, [['Requested', 0, x => t16(x.requested_at)], ['Provider', 'provider'], ['Target', 0, x => `<span class="mono">${esc(x.url)}</span>`], ['Region', 'region'], ['Status', 0, x => `<span class="${x.status === 'done' ? 's-succeeded' : x.status === 'failed' ? 's-failed' : x.status === 'leased' ? 's-running' : 's-queued'}">${esc(x.status)}</span>`], ['Outcome', 'outcome'], ['Load', 0, x => x.load_ms != null ? x.load_ms + ' ms' : '—'], ['LCP', 0, x => x.lcp_ms != null ? x.lcp_ms + ' ms' : '—'], ['Blocked', 'blocked_requests'], ['Evidence', 0, x => x.report_key ? `<a href="/api/smartlinks/probes/${x.id}/report" target="_blank">JSON</a> ${x.har_key ? `· <a href="/api/smartlinks/probes/${x.id}/har" target="_blank">HAR</a>` : ''}` : '—']])}
+    </div>`;
+};
 SL['Monitoring History'] = async () => { const h = await api('/smartlinks/history');
   return `<div class="card">${table(h, [['When', 0, x => t16(x.ts)], ['Location', 'location'], ['Provider', 'provider'], ['Outcome', 0, x => slOut(x.outcome)], ['Hops', 'hops'], ['Latency', 0, x => x.total_ms != null ? x.total_ms + ' ms' : '—'], ['Status', 'final_status'], ['Destination', 'final_domain'], ['Category', 'category'], ['Note', 'error']])}</div>`; };
 SL['Smartlink Analyst'] = async () => { const s = await api('/smartlinks/analyst');
@@ -176,7 +195,7 @@ const budgetBars = b => [['Today', b.spentToday, b.daily], ['This month', b.spen
 
 const NAV_GROUPS = [
   ['Testing', ['Overview', 'Test campaigns', 'Autonomous agents', 'Traffic simulator', 'Browser testing', 'Performance analytics', 'Fraud detection lab', 'Execution history']],
-  ['Smartlink Intelligence', ['◆ Smartlink Overview', '◆ Link Registry', '◆ Redirect Explorer', '◆ Destination Intelligence', '◆ Geographic Monitoring', '◆ Performance Analytics', '◆ Anomaly Detection', '◆ Monitoring History', '◆ Smartlink Analyst']],
+  ['Smartlink Intelligence', ['◆ Smartlink Overview', '◆ Link Registry', '◆ Redirect Explorer', '◆ Destination Intelligence', '◆ Geographic Monitoring', '◆ Performance Analytics', '◆ Anomaly Detection', '◆ Checker Comparison', '◆ Browser Probe Reports', '◆ Monitoring History', '◆ Smartlink Analyst']],
   ['Revenue & reporting', ['Network integrations', '◆ Provider Integrations', 'Reconciliation']],
   ['Operations', ['Infrastructure costs', 'Settings']],
 ];
@@ -233,7 +252,9 @@ document.addEventListener('click', async e => {
     if (t.autonomousRefresh) render();
     if (t.sync) alert(JSON.stringify(await api(`/integrations/${t.sync}/sync`, { method: 'POST' })));
     if (t.csv) { const csv = prompt('Paste CSV: date,impressions,clicks,revenue_usd'); if (csv) alert(JSON.stringify(await api(`/integrations/${t.csv}/import-csv`, { method: 'POST', body: csv }))); }
-    if (t.ask) { await showAnswer(t.ask); return; }
+    if (t.slprobe) { const q = await api(`/smartlinks/${t.slprobe}/probe`, { method: 'POST' }); alert(`Browser probes queued for ${q.regions.join(', ')} (${q.probe_ids.length} regional job${q.probe_ids.length === 1 ? '' : 's'})`); render(); return; }
+  if (t.probesrefresh) { render(); return; }
+  if (t.ask) { await showAnswer(t.ask); return; }
     if (t.slcheck) { const r = await api(`/smartlinks/${t.slcheck}/check`, { method: 'POST' }); alert(`${r.outcome ?? r.skipped}${r.final_url ? ' → ' + r.final_url : ''}`); }
     if (t.sltoggle) await api(`/smartlinks/${t.sltoggle}`, { method: 'PATCH', body: { enabled: t.en !== '1' } });
     if (t.slhops) sessionStorage.slcheck = t.slhops;

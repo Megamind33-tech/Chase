@@ -105,6 +105,8 @@ export async function smartlinkApi(req: Request, env: any, p: string): Promise<R
       env.DB.prepare(`UPDATE alerts SET resolved_at=? WHERE link_id=? AND type='destination_change' AND resolved_at IS NULL`).bind(new Date().toISOString(), m[1])]);
     return json({ ok: true, baseline_domain: last.final_domain });
   }
+  if (p === '/api/smartlinks/checker-results' && M === 'GET') return json((await env.DB.prepare(`SELECT r.*, s.provider, s.url, c.ts AS native_checked_at, c.outcome AS native_outcome FROM smartlink_checker_results r JOIN smartlink_checks c ON c.id=r.check_id JOIN smartlinks s ON s.id=c.link_id ORDER BY r.id DESC LIMIT 300`).all()).results);
+  if ((m = /^\/api\/smartlinks\/([\w-]+)\/checker-results$/.exec(p)) && M === 'GET') return json((await env.DB.prepare(`SELECT r.*, c.ts AS native_checked_at, c.outcome AS native_outcome FROM smartlink_checker_results r JOIN smartlink_checks c ON c.id=r.check_id JOIN smartlinks s ON s.id=c.link_id WHERE s.id=? ORDER BY r.id DESC LIMIT 100`).bind(m[1]).all()).results);
   if ((m = /^\/api\/smartlinks\/([\w-]+)\/checks$/.exec(p))) return json((await env.DB.prepare(`SELECT * FROM smartlink_checks WHERE link_id=? ORDER BY id DESC LIMIT 100`).bind(m[1]).all()).results);
   if ((m = /^\/api\/smartlinks\/checks\/(\d+)\/hops$/.exec(p))) return json((await env.DB.prepare(`SELECT * FROM smartlink_hops WHERE check_id=? ORDER BY n`).bind(+m[1]).all()).results);
   // Client-facing link report: one shareable document per link — what it is, where it goes now,

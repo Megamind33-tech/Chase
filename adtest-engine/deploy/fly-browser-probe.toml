@@ -18,3 +18,7 @@ primary_region = "iad"
   memory = "2gb"           # Chromium needs headroom
 
 # No public services: the runner polls the control plane outbound. No [[services]] block.
+
+[[mounts]]
+  source = "probe_profiles"
+  destination = "/app/.profiles"
