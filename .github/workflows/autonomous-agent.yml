@@ -28,4 +28,6 @@ jobs:
           cache-dependency-path: adtest-engine/browser-probe/package-lock.json
       - run: npm ci
       - run: npm run autonomous:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run autonomous:e2e
       - run: node --check autonomous/agent.mjs && node --check autonomous/scope.mjs && node --check autonomous/identity-factory.mjs && node --check autonomous/inbox-client.mjs
