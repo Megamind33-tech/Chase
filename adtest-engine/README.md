@@ -23,7 +23,7 @@ npx wrangler d1 create adtest            # put the id into wrangler.toml
 npx wrangler r2 bucket create adtest-reports
 npx wrangler queues create adtest-jobs
 for s in ADMIN_PASSWORD SESSION_SECRET RUNNER_TOKEN CREDENTIALS_KEY; do npx wrangler secret put $s; done
-npm run db:migrate && npm run deploy
+npm run deploy  # applies D1 migrations before deploying
 ```
 Runner images: build k6 from the `adtest-engine/` context and browser-probe from `browser-probe/`.
 For multi-region deployment use `.github/workflows/deploy-adtest-runners.yml` (Fly.io secrets required).
