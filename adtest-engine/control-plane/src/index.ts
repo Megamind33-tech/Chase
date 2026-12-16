@@ -7,7 +7,7 @@ export { RunCoordinator } from './coordinator';
 
 export interface Env {
   DB: D1Database; REPORTS: R2Bucket; JOBS: Queue<any>; COORDINATOR: DurableObjectNamespace; ASSETS: Fetcher;
-  ADMIN_PASSWORD: string; SESSION_SECRET: string; RUNNER_TOKEN: string; CREDENTIALS_KEY: string; SAFE_BROWSING_API_KEY?: string;
+  ADMIN_PASSWORD: string; SESSION_SECRET: string; RUNNER_TOKEN: string; CREDENTIALS_KEY: string; SAFE_BROWSING_API_KEY?: string; SIEMENS_LINK_CHECKER_URL?: string; SIEMENS_LINK_CHECKER_TOKEN?: string;
   RUNNER_COST_PER_HOUR_USD: string; COST_PER_1K_HTTP_VISITS_USD: string; COST_PER_1K_BROWSER_VISITS_USD: string;
 }
 
