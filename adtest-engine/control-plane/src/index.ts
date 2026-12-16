@@ -223,9 +223,11 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       const m = body.metrics ?? {};
       const cost = runCost(env, run.mode, m.visits ?? 0, m.elapsed_s ?? 0);
       const key = `reports/${run.id}.json`;
-      const harKey = body.network_har ? `reports/${run.id}.network.har` : null;
-      await env.REPORTS.put(key, JSON.stringify(body), { httpMetadata: { contentType: 'application/json' } });
-      if (harKey) await env.REPORTS.put(harKey, JSON.stringify(body.network_har), { httpMetadata: { contentType: 'application/json' } });
+      const networkHar = body.network_har ?? null;
+      const harKey = networkHar ? `reports/${run.id}.network.har` : null;
+      const { network_har: _networkHar, ...summaryBody } = body;
+      await env.REPORTS.put(key, JSON.stringify(summaryBody), { httpMetadata: { contentType: 'application/json' } });
+      if (harKey) await env.REPORTS.put(harKey, JSON.stringify(networkHar), { httpMetadata: { contentType: 'application/json' } });
       await env.DB.batch([
         env.DB.prepare(`UPDATE runs SET status=?, finished_at=?, visits=?, http_reqs=?, http_failed=?, p95_ms=?, page_ok=?, page_fail=?,
           ad_containers_rendered=?, ad_request_failures=?, lcp_p90_ms=?, cost_usd=?, report_key=?, network_har_key=?, stop_reason=COALESCE(?,stop_reason) WHERE id=?`)
