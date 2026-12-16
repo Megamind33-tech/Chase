@@ -1,6 +1,11 @@
 name: Deploy AdTest runner fleet
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "adtest-engine/deploy/**"
+      - ".github/workflows/deploy-adtest-runners.yml"
   workflow_dispatch:
     inputs:
       regions:
@@ -21,6 +26,7 @@ permissions:
 
 jobs:
   deploy:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.ADTEST_DEPLOY_RUNNERS == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
