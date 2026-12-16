@@ -8,10 +8,17 @@
 # Requires: flyctl, authenticated (`fly auth login`). Run from the adtest-engine/ directory.
 set -euo pipefail
 : "${CONTROL_PLANE_URL:?set CONTROL_PLANE_URL}"; : "${RUNNER_TOKEN:?set RUNNER_TOKEN}"
-REGIONS=${REGIONS:-"iad lhr fra sin"}
+REGIONS=${REGIONS:-"sjc iad lhr fra sin nrt"}
 KINDS=${KINDS:-"k6 probe"}
 K6_MITM=${K6_MITM:-0} # 1 enables diagnostic proxy capture; it adds overhead and is not a benchmark default
 root="$(cd "$(dirname "$0")/.." && pwd)"
+available_regions="$(fly platform regions | awk 'length($1)==3 {print $1}')"
+for region in $REGIONS; do
+  if ! printf '%s\\n' "$available_regions" | grep -Fxq "$region"; then
+    echo "Fly region $region is not currently deployable. Available regions: $available_regions" >&2
+    exit 1
+  fi
+done
 
 deploy_one() {
   local kind="$1" region="$2"
