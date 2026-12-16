@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // AdTest runner: leases jobs from the Cloudflare control plane and executes them with an
 // UNMODIFIED k6 binary. Live progress + remote stop use k6's built-in REST API.
-import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import net from 'node:net';
 
 const CP = process.env.CONTROL_PLANE_URL || 'http://127.0.0.1:8787';
 const TOKEN = process.env.RUNNER_TOKEN; const K6 = process.env.K6_BIN || 'k6';
@@ -21,6 +21,47 @@ async function cp(p, body) {
 
 async function k6api(port, p, init) { try { const r = await fetch(`http://127.0.0.1:${port}${p}`, init); return r.ok ? r.json() : null; } catch { return null; } }
 const metric = (m, k = 'count') => m?.data?.attributes?.sample?.[k] ?? 0;
+const MITMDUMP = process.env.MITMDUMP || '/app/.venv/bin/mitmdump';
+const K6_MITM_ENABLED = process.env.ADTEST_K6_MITM === '1';
+const freePort = () => new Promise(resolve => {
+  const server = net.createServer().listen(0, '127.0.0.1', () => {
+    const port = server.address().port;
+    server.close(() => resolve(port));
+  });
+});
+async function startK6Mitm(dir) {
+  const port = await freePort();
+  const confDir = path.join(dir, '.mitmproxy');
+  const harPath = path.join(dir, 'network.har');
+  const flowPath = path.join(dir, 'flows.jsonl');
+  fs.mkdirSync(confDir, { recursive: true });
+  const proc = spawn(MITMDUMP, ['--listen-host', '127.0.0.1', '--listen-port', String(port), '-q',
+    '--set', `hardump=${harPath}`, '--set', `confdir=${confDir}`,
+    '-s', path.join(here, 'mitm_k6.py'), '--set', `adtest_log=${flowPath}`],
+    { stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '';
+  proc.stderr.on('data', chunk => { stderr += chunk.toString(); });
+  const caPath = path.join(confDir, 'mitmproxy-ca-cert.pem');
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const listening = await new Promise(resolve => {
+      const socket = net.connect(port, '127.0.0.1', () => { socket.end(); resolve(true); });
+      socket.on('error', () => resolve(false));
+    });
+    if (proc.exitCode !== null) throw new Error(`mitmproxy exited during startup: ${stderr}`);
+    if (listening && fs.existsSync(caPath)) return { port, proc, caPath, harPath, flowPath };
+    await sleep(100);
+  }
+  proc.kill('SIGKILL');
+  throw new Error(`mitmproxy failed to become ready: ${stderr}`);
+}
+async function stopK6Mitm(proxy) {
+  if (!proxy) return;
+  await new Promise(resolve => {
+    const timeout = setTimeout(() => { proxy.proc.kill('SIGKILL'); resolve(); }, 8000);
+    proxy.proc.once('exit', () => { clearTimeout(timeout); resolve(); });
+    proxy.proc.kill('SIGINT');
+  });
+}
 
 async function runJob(job) {
   const target = new URL(job.target_url);
@@ -29,14 +70,24 @@ async function runJob(job) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adtest-')); const summary = path.join(dir, 'summary.json');
   const port = 6565 + Math.floor(Math.random() * 1000);
   const script = path.join(here, 'scripts', job.mode === 'browser' ? 'browser-visit.js' : 'http-visit.js');
-  // Generate unique visitor identities for this run
-  const { generateVisitorPool } = await import('./identity.mjs');
-  const visitorPool = generateVisitorPool(job.runId, Math.min(job.vus * 3, 500)); // 3x VUs for rotation
-  const poolFile = path.join(dir, 'visitors.json');
-  fs.writeFileSync(poolFile, JSON.stringify(visitorPool));
   const t0 = Date.now(); let stopReason = null;
+  const proxy = K6_MITM_ENABLED ? await startK6Mitm(dir) : null;
+  const k6Env = { ...process.env, ADTEST_JOB: JSON.stringify(job) };
+  if (proxy) {
+    const proxyUrl = `http://127.0.0.1:${proxy.port}`;
+    const collectorHost = (() => { try { return new URL(job.collector).hostname; } catch { return ''; } })();
+    k6Env.HTTP_PROXY = proxyUrl;
+    k6Env.HTTPS_PROXY = proxyUrl;
+    k6Env.NO_PROXY = [process.env.NO_PROXY, process.env.no_proxy, collectorHost].filter(Boolean).join(',');
+    k6Env.SSL_CERT_FILE = proxy.caPath;
+    if (job.mode === 'browser') {
+      k6Env.K6_BROWSER_ARGS = [process.env.K6_BROWSER_ARGS || 'no-sandbox',
+        `proxy-server=127.0.0.1:${proxy.port}`, 'proxy-bypass-list=<-loopback>', 'ignore-certificate-errors'].join(',');
+    }
+    log(`mitmproxy diagnostic capture enabled on 127.0.0.1:${proxy.port}`);
+  }
   const k6 = spawn(K6, ['run', '--quiet', '--address', `127.0.0.1:${port}`, '--summary-export', summary, script],
-    { env: { ...process.env, ADTEST_JOB: JSON.stringify(job), ADTEST_VISITORS: poolFile }, stdio: ['ignore', 'inherit', 'inherit'] });
+    { env: k6Env, stdio: ['ignore', 'inherit', 'inherit'] });
   const done = new Promise(r => k6.on('exit', code => r(code)));
   const hb = setInterval(async () => {
     const it = await k6api(port, '/v1/metrics/adtest_visit');
@@ -50,6 +101,8 @@ async function runJob(job) {
     } catch (e) { log('heartbeat error', e.message); }
   }, 3000);
   const code = await done; clearInterval(hb);
+  await stopK6Mitm(proxy);
+  const networkHar = proxy && fs.existsSync(proxy.harPath) ? JSON.parse(fs.readFileSync(proxy.harPath, 'utf8')) : null;
   const s = fs.existsSync(summary) ? JSON.parse(fs.readFileSync(summary, 'utf8')) : { metrics: {} };
   const M = s.metrics, c = n => M[n]?.count ?? 0;
   const metrics = {
@@ -61,7 +114,8 @@ async function runJob(job) {
   };
   // 99 = thresholds crossed (still a completed test). Zero successful visits = failed.
   const status = stopReason ? 'stopped' : (code === 0 || code === 99) && metrics.visits > 0 ? 'succeeded' : 'failed';
-  return { status, stop_reason: stopReason, metrics, k6_summary: s };
+  return { status, stop_reason: stopReason, metrics, k6_summary: s, ...(networkHar ? { network_har: networkHar } : {}),
+    ...(proxy ? { mitmproxy: { enabled: true, flow_count: fs.existsSync(proxy.flowPath) ? fs.readFileSync(proxy.flowPath, 'utf8').split('\\n').filter(Boolean).length : 0 } } : {}) };
 }
 
 async function main() {
