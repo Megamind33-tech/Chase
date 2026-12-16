@@ -59,7 +59,7 @@ export const options = {
 export default async function () {
   const vp = VIEWPORTS[P.viewport || 'desktop'];
   const ctx = await browser.newContext({ viewport: vp, isMobile: P.viewport === 'mobile',
-    userAgent: `AdTestEngine-k6-browser/1.0 (synthetic)` });
+    userAgent: P.viewport === 'mobile' ? 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1' : 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' });
   const page = await ctx.newPage();
   try {
     visitAttempt.add(1);
