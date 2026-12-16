@@ -25,7 +25,8 @@ try {
   const row = r.rows.find(x => x.network === 'propellerads' && x.date === date);
   assert('compares publisher impressions, not ad requests', row?.first_party?.impressions === 1000 && row.impDelta === -30, row && { first_party: row.first_party, impDelta: row.impDelta });
   assert('calculates indicative exposure from same-day provider eCPM', row?.missing_impressions === 300 && row?.observed_ecpm_usd === 10 && row?.estimated_revenue_exposure_usd === 3, row && { missing: row.missing_impressions, ecpm: row.observed_ecpm_usd, exposure: row.estimated_revenue_exposure_usd });
-  assert('emits a traceable receipt with source records and limitations', row?.evidence_receipt?.receipt_id === `propellerads:${date}` && /not confirmed lost revenue/i.test(row.evidence_receipt.limitation), row?.evidence_receipt);
+  assert('emits a traceable receipt with source records and limitations', row?.evidence_receipt?.receipt_id === `propellerads:${date}` && /not confirmed lost revenue/i.test(row.evidence_receipt.limitation) &&
+    !!row.evidence_receipt.provider_imported_at && !!row.evidence_receipt.first_party_imported_at, row?.evidence_receipt);
   const receiptResponse = await fetch(`${CP}/api/reconciliation/receipt/propellerads/${date}`, { headers: { cookie } });
   const receiptPayload = await receiptResponse.json();
   assert('downloads a machine-readable evidence receipt', receiptResponse.ok &&
