@@ -14,7 +14,7 @@ K6_MITM=${K6_MITM:-0} # 1 enables diagnostic proxy capture; it adds overhead and
 root="$(cd "$(dirname "$0")/.." && pwd)"
 available_regions="$(fly platform regions | awk 'length($1)==3 {print $1}')"
 for region in $REGIONS; do
-  if ! printf '%s\\n' "$available_regions" | grep -Fxq "$region"; then
+  if ! printf '%s\n' "$available_regions" | grep -Fxq "$region"; then
     echo "Fly region $region is not currently deployable. Available regions: $available_regions" >&2
     exit 1
   fi
