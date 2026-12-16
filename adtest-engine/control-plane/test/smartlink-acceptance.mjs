@@ -39,6 +39,9 @@ try {
   ok('10 smartlinks registered with provider/campaign/labels/owner', Object.values(id).every(Boolean) && list.filter(l => Object.values(id).includes(l.id)).length === 10
     && list.find(l => l.id === id.good).labels === 'vpn,tier1' && list.find(l => l.id === id.good).owner === 'ops@team', list.length);
 
+  // Enable the explicit robots.txt policy for this acceptance scenario.
+  await api('/api/settings', 'PUT', { smartlink_respect_robots: '1' });
+
   // 1b. region-specific browser-probe fan-out and lease isolation
   await runnerApi('/api/runner/register', { runnerId: 'probe-jnb-test', kind: 'browser-probe', region: 'jnb' });
   await runnerApi('/api/runner/register', { runnerId: 'probe-lhr-test', kind: 'browser-probe', region: 'lhr' });
@@ -99,6 +102,10 @@ try {
   await runnerApi('/api/runner/register', { runnerId: 'probe-jnb-test', kind: 'browser-probe', region: 'jnb' });
   await runnerApi('/api/runner/register', { runnerId: 'probe-lhr-test', kind: 'browser-probe', region: 'lhr' });
   const before = (await api('/api/smartlinks/history')).length;
+  // Browser probes are independently scheduled; explicitly enable them on these links.
+  await api(`/api/smartlinks/${id.rot}`, 'PATCH', { probe_interval_minutes: 5 });
+  await api(`/api/smartlinks/${id.meta}`, 'PATCH', { probe_interval_minutes: 15 });
+  await api(`/api/smartlinks/${id.js}`, 'PATCH', { probe_interval_minutes: 1440 });
   await api('/api/smartlinks', 'POST', { url: `${P}/sl/good`, provider: 'Scheduled', interval_minutes: 5 });
   await fetch(`${CP}/__scheduled?cron=*/5+*+*+*+*`); await sleep(5000);
   const hist = await api('/api/smartlinks/history');
