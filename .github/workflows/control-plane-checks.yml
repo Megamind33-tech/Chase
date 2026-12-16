@@ -75,7 +75,7 @@ jobs:
           CONTROL_PLANE_URL: http://127.0.0.1:8787
           RUNNER_TOKEN: dev-runner-token
           ADMIN_PASSWORD: dev-password
-          RUNNER_REGION: local-ci
+          RUNNER_REGION: local-dev
         run: npm test
       - name: Financial impact and downloadable receipt acceptance
         run: npm run test:financial
