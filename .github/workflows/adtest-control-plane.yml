@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - "claude/adtest-engine-platform-y0r8e9"
+      - "codex/complete-smartlink-tooling"
     paths:
       - "adtest-engine/control-plane/**"
       - ".github/workflows/adtest-control-plane.yml"
