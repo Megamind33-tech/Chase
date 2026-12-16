@@ -298,6 +298,17 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       g.total++; if (r.online) g.online++; g.kinds[r.kind] = (g.kinds[r.kind] || 0) + 1; }
     return json({ runners, regions: Object.values(byRegion) });
   }
+  if ((m = /^\\/api\\/reconciliation\\/receipt\\/(\\w+)\\/(\\d{4}-\\d{2}-\\d{2})$/.exec(p)) && M === 'GET') {
+    const result = await reconcile(env, { network: m[1], days: 180 });
+    const row = result.rows.find(x => x.date === m![2]);
+    if (!row?.evidence_receipt) return json({ error: 'evidence receipt not found' }, 404);
+    const filename = `chase-receipt-${m[1]}-${m[2]}.json`;
+    return new Response(JSON.stringify(row.evidence_receipt, null, 2), { headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'content-disposition': `attachment; filename="${filename}"`,
+      'cache-control': 'no-store',
+    } });
+  }
   if (p === '/api/reconciliation') { const u = new URL(req.url); return json(await reconcile(env, { network: u.searchParams.get('network') ?? undefined, days: +(u.searchParams.get('days') ?? 30) })); }
   if (p === '/api/firstparty' && M === 'GET') return json((await env.DB.prepare('SELECT * FROM first_party_analytics ORDER BY date DESC LIMIT 400').all()).results);
   if ((m = /^\/api\/firstparty\/(\w+)\/import-csv$/.exec(p)) && M === 'POST') {
