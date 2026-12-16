@@ -38,7 +38,7 @@ export function runCost(env: Env, mode: string, visits: number, elapsedS: number
 async function settings(env: Env) {
   const { results } = await env.DB.prepare('SELECT key,value FROM settings').all<{ key: string; value: string }>();
   const defaults = { daily_budget_usd: '50', monthly_budget_usd: '1000', max_vus: '200', max_visits_per_run: '50000', daily_visit_global_cap: '1000000', ramp_up_hours: '4', max_concurrent_runs: '20', worker_concurrency: '50',
-    max_checks_per_tick: '500', check_retention_days: '90', default_check_interval_minutes: '60', probe_interval_minutes: '1440' };
+    max_checks_per_tick: '500', check_retention_days: '90', default_check_interval_minutes: '60', probe_interval_minutes: '1440', fingerprint_injector_enabled: '0', unique_fingerprint_per_visit: '0' };
   return { ...defaults, ...Object.fromEntries(results.map(r => [r.key, r.value])) };
 }
 async function spend(env: Env) {
@@ -135,6 +135,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (!isRunner(req, env)) return json({ error: 'unauthorized' }, 401);
     if (p.startsWith('/api/runner/probe-')) { const r = await probeRunnerApi(req, env, p); if (r) return r; }
     if (p === '/api/runner/register') { const b = await req.json<any>(); await registerRunner(env, b); return json({ ok: true }); }
+    if (p === '/api/runner/browser-settings' && M === 'GET') { const s = await settings(env); return json({ fingerprint_injector_enabled: s.fingerprint_injector_enabled === '1', unique_fingerprint_per_visit: s.unique_fingerprint_per_visit === '1' }); }
     const body = M === 'POST' ? await req.json<any>() : {};
     if (p === '/api/runner/lease') {
       await registerRunner(env, { runnerId: body.runnerId, kind: 'k6', region: body.region });
@@ -316,7 +317,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (p === '/api/settings' && M === 'GET') return json(await settings(env));
   if (p === '/api/settings' && M === 'PUT') {
-    const b = await req.json<Record<string, string>>(); const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes', 'daily_visit_global_cap', 'ramp_up_hours', 'max_concurrent_runs', 'worker_concurrency'];
+    const b = await req.json<Record<string, string>>(); const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes', 'daily_visit_global_cap', 'ramp_up_hours', 'max_concurrent_runs', 'worker_concurrency', 'fingerprint_injector_enabled', 'unique_fingerprint_per_visit'];
     await env.DB.batch(Object.entries(b).filter(([k]) => allowed.includes(k)).map(([k, v]) => env.DB.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').bind(k, String(+v))));
     return json(await settings(env));
   }
