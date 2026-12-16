@@ -22,6 +22,6 @@ class K6FlowLogger:
                 if response and flow.response.timestamp_end and flow.request.timestamp_start else None,
         }
         with open(path, "a", encoding="utf-8") as output:
-            output.write(json.dumps(row, separators=(",", ":")) + "\\n")
+            output.write(json.dumps(row, separators=(",", ":")) + "\n")
 
 addons = [K6FlowLogger()]
