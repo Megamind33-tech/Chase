@@ -115,7 +115,7 @@ async function runJob(job) {
   // 99 = thresholds crossed (still a completed test). Zero successful visits = failed.
   const status = stopReason ? 'stopped' : (code === 0 || code === 99) && metrics.visits > 0 ? 'succeeded' : 'failed';
   return { status, stop_reason: stopReason, metrics, k6_summary: s, ...(networkHar ? { network_har: networkHar } : {}),
-    ...(proxy ? { mitmproxy: { enabled: true, flow_count: fs.existsSync(proxy.flowPath) ? fs.readFileSync(proxy.flowPath, 'utf8').split('\\n').filter(Boolean).length : 0 } } : {}) };
+    ...(proxy ? { mitmproxy: { enabled: true, flow_count: fs.existsSync(proxy.flowPath) ? fs.readFileSync(proxy.flowPath, 'utf8').split('\n').filter(Boolean).length : 0 } } : {}) };
 }
 
 async function main() {
