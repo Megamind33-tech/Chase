@@ -357,7 +357,6 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const r = await env.DB.prepare(`SELECT ivt_label, ivt_reasons, COUNT(*) n FROM synthetic_events GROUP BY ivt_label, ivt_reasons ORDER BY n DESC`).all();
     return json(r.results);
   }
-  }
   if (p === '/api/integrations') {
     const rows = (await env.DB.prepare('SELECT network, enabled, status, last_sync_at, last_success_at, last_error, config FROM integrations').all<any>()).results;
     return json(ADAPTERS.map(a => { const r = rows.find(x => x.network === a.id);
