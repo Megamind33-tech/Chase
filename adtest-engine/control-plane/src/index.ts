@@ -91,17 +91,6 @@ async function classify(env: Env, ev: { ua: string; webdriver: boolean; session_
 }
 
 // ---------- dispatch ----------
-async function verifyHost(host: string, env: Env) {
-  const t = await env.DB.prepare('SELECT verify_token FROM authorized_targets WHERE host=?').bind(host).first<{ verify_token: string }>();
-  if (!t) return false;
-  try {
-    const scheme = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? 'http' : 'https';
-    const r = await fetch(`${scheme}://${host}/.well-known/adtest-verify.txt`, { redirect: 'manual' });
-    const ok = r.ok && (await r.text()).trim() === t.verify_token;
-    if (ok) await env.DB.prepare('UPDATE authorized_targets SET verified_at=? WHERE host=?').bind(now(), host).run();
-    return ok;
-  } catch { return false; }
-}
 async function createRun(env: Env, campaignId: string, trigger: string) {
   const c = await env.DB.prepare('SELECT * FROM campaigns WHERE id=?').bind(campaignId).first<any>();
   if (!c) return { error: 'campaign not found', status: 404 };
