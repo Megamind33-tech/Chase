@@ -1,0 +1,64 @@
+name: Control plane financial and provider acceptance
+on:
+  push:
+    branches:
+      - codex/financial-impact-evidence
+    paths:
+      - 'adtest-engine/control-plane/**'
+      - '.github/workflows/control-plane-checks.yml'
+  pull_request:
+    branches:
+      - main
+      - codex/fix-browser-proof-and-coverage
+    paths:
+      - 'adtest-engine/control-plane/**'
+      - '.github/workflows/control-plane-checks.yml'
+  workflow_dispatch:
+
+jobs:
+  control-plane:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: adtest-engine/control-plane
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: Configure isolated local test secrets
+        shell: bash
+        run: |
+          {
+            echo "ADMIN_PASSWORD=dev-password"
+            echo "SESSION_SECRET=ci-session-secret-not-for-production"
+            echo "RUNNER_TOKEN=ci-runner-token-not-for-production"
+            echo "CREDENTIALS_KEY=$(openssl rand -base64 32)"
+          } > .dev.vars
+      - name: Apply D1 migrations to local test database
+        run: npm run db:migrate:local
+      - name: Start local control plane
+        shell: bash
+        run: |
+          npm run dev > /tmp/chase-wrangler.log 2>&1 &
+          echo $! > /tmp/chase-wrangler.pid
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/ >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/chase-wrangler.log
+          exit 1
+      - name: Financial impact and downloadable receipt acceptance
+        run: npm run test:financial
+      - name: Impression reconciliation acceptance
+        run: bash test/reconciliation.sh
+      - name: Google Ad Manager API contract acceptance
+        run: bash test/admanager-contract.sh
+      - name: Stop local control plane
+        if: always()
+        run: kill "$(cat /tmp/chase-wrangler.pid)" 2>/dev/null || true
