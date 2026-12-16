@@ -11,11 +11,12 @@ export async function probeRunnerApi(req: Request, env: any, p: string): Promise
     const b = await req.json<any>();
     // D1 serialises writes, so this UPDATE ... RETURNING is an atomic lease.
     const job = await env.DB.prepare(`UPDATE smartlink_probes SET status='leased', leased_at=?, runner_id=?, region=?
-      WHERE id=(SELECT id FROM smartlink_probes WHERE status='queued' OR (status='leased' AND leased_at < ?) ORDER BY id LIMIT 1) RETURNING id, link_id`)
-      .bind(now(), String(b.runnerId ?? ''), String(b.region ?? 'unspecified'), new Date(Date.now() - 600e3).toISOString()).first();
+      WHERE id=(SELECT id FROM smartlink_probes WHERE (status='queued' OR (status='leased' AND leased_at < ?))
+        AND (requested_region IS NULL OR requested_region=?) ORDER BY id LIMIT 1) RETURNING id, link_id, requested_region`)
+      .bind(now(), String(b.runnerId ?? ''), String(b.region ?? 'unspecified'), new Date(Date.now() - 600e3).toISOString(), String(b.region ?? 'unspecified')).first();
     if (!job) return json({ job: null });
     const link = await env.DB.prepare('SELECT url FROM smartlinks WHERE id=?').bind(job.link_id).first();
-    return json({ job: { probeId: job.id, linkId: job.link_id, url: link.url } });
+    return json({ job: { probeId: job.id, linkId: job.link_id, url: link.url, requestedRegion: job.requested_region ?? null } });
   }
   if (p === '/api/runner/probe-report') {
     const b = await req.json<any>(); const r = b.report;
@@ -54,8 +55,22 @@ export async function probeRunnerApi(req: Request, env: any, p: string): Promise
 export async function probeAdminApi(req: Request, env: any, p: string): Promise<Response | null> {
   let m: RegExpExecArray | null;
   if ((m = /^\/api\/smartlinks\/([\w-]+)\/probe$/.exec(p)) && req.method === 'POST') {
-    const r = await env.DB.prepare(`INSERT INTO smartlink_probes (link_id, status, requested_at) VALUES (?, 'queued', ?) RETURNING id`).bind(m[1], now()).first();
-    return json({ probe_id: r.id, status: 'queued' });
+    const active = (await env.DB.prepare(`SELECT DISTINCT region FROM runners WHERE kind='browser-probe' AND last_seen > ? ORDER BY region`).bind(new Date(Date.now() - 120000).toISOString()).all()).results as { region: string }[];
+    const regions = active.map(x => x.region).filter(Boolean);
+    const ids: number[] = [];
+    if (regions.length) {
+      for (const region of regions) {
+        const row = await env.DB.prepare(`INSERT INTO smartlink_probes (link_id, status, requested_at, requested_region) VALUES (?, 'queued', ?, ?) RETURNING id`)
+          .bind(m[1], now(), region).first() as { id: number } | null;
+        if (row) ids.push(row.id);
+      }
+    } else {
+      const row = await env.DB.prepare(`INSERT INTO smartlink_probes (link_id, status, requested_at, requested_region) VALUES (?, 'queued', ?, NULL) RETURNING id`)
+        .bind(m[1], now()).first() as { id: number } | null;
+      if (row) ids.push(row.id);
+    }
+    await env.DB.prepare('UPDATE smartlinks SET last_probe_at=? WHERE id=?').bind(now(), m[1]).run();
+    return json({ probe_id: ids[0] ?? null, probe_ids: ids, regions: regions.length ? regions : ['any online browser-probe runner'], status: 'queued' });
   }
   if (p === '/api/smartlinks/probes') return json((await env.DB.prepare(`SELECT p.*, s.provider, s.url FROM smartlink_probes p JOIN smartlinks s ON s.id=p.link_id ORDER BY p.id DESC LIMIT 200`).all()).results);
   if ((m = /^\/api\/smartlinks\/probes\/(\d+)\/(report|har)$/.exec(p))) {

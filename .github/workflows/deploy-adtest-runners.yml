@@ -1,0 +1,31 @@
+name: Deploy AdTest runner fleet
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "adtest-engine/deploy/**"
+      - ".github/workflows/deploy-adtest-runners.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ vars.ADTEST_DEPLOY_RUNNERS == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Deploy one runner app per region and runner type
+        working-directory: adtest-engine
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          CONTROL_PLANE_URL: ${{ secrets.ADTEST_CONTROL_PLANE_URL }}
+          RUNNER_TOKEN: ${{ secrets.ADTEST_RUNNER_TOKEN }}
+          REGIONS: ${{ inputs.regions }}
+          KINDS: ${{ inputs.kinds }}
+          K6_MITM: ${{ inputs.k6_mitmproxy }}
+        run: bash ./deploy/deploy-runners.sh

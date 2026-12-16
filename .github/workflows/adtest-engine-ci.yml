@@ -1,0 +1,89 @@
+name: AdTest Engine CI
+
+on:
+  pull_request:
+    paths:
+      - "adtest-engine/**"
+      - ".github/workflows/adtest-engine-ci.yml"
+  push:
+    branches:
+      - "main"
+      - "codex/complete-adtest-tooling-main"
+    paths:
+      - "adtest-engine/**"
+      - ".github/workflows/adtest-engine-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  control-plane:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adtest-engine/control-plane
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: adtest-engine/control-plane/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node --check public/app.js
+      - run: npm run db:migrate:local
+      - name: Run Smartlink and regional-probe acceptance suite
+        run: |
+          cp .dev.vars.example .dev.vars
+          sed -i 's|CREDENTIALS_KEY=.*|CREDENTIALS_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=|' .dev.vars
+          npm run dev > /tmp/adtest-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/ >/dev/null; then break; fi
+            sleep 1
+          done
+          CP=http://127.0.0.1:8787 ADMIN_PASSWORD=dev-password RUNNER_TOKEN=dev-runner-token node test/smartlink-acceptance.mjs
+
+  browser-profiles:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adtest-engine/browser-probe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: adtest-engine/browser-probe/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run social:proof
+      - run: node --check probe.mjs
+      - run: node --check discover.mjs
+
+  runner-images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Validate regional deployment script syntax
+        run: bash -n adtest-engine/deploy/deploy-runners.sh
+      - name: Build browser-probe image
+        run: docker build -f adtest-engine/browser-probe/Dockerfile -t adtest-browser-probe adtest-engine/browser-probe
+      - name: Build k6 runner image
+        run: docker build -f adtest-engine/runner/Dockerfile -t adtest-k6-runner adtest-engine
+      - name: Check Python and shell diagnostics
+        run: docker run --rm --entrypoint bash adtest-k6-runner -lc 'bash -n /app/test/mitm-smoke.sh && python3 -m py_compile /app/mitm_k6.py'
+      - name: Check runner JavaScript syntax
+        run: |
+          docker run --rm --entrypoint node adtest-k6-runner --check /app/runner.mjs
+          docker run --rm --entrypoint node adtest-k6-runner --check /app/scripts/http-visit.js
+          docker run --rm --entrypoint node adtest-k6-runner --check /app/scripts/browser-visit.js
+      - name: Verify k6 traffic capture through mitmproxy
+        run: docker run --rm --add-host=adtest-proxy.test:127.0.0.1 --entrypoint bash adtest-k6-runner /app/test/mitm-smoke.sh

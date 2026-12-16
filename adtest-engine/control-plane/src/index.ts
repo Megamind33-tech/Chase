@@ -7,7 +7,7 @@ export { RunCoordinator } from './coordinator';
 
 export interface Env {
   DB: D1Database; REPORTS: R2Bucket; JOBS: Queue<any>; COORDINATOR: DurableObjectNamespace; ASSETS: Fetcher;
-  ADMIN_PASSWORD: string; SESSION_SECRET: string; RUNNER_TOKEN: string; CREDENTIALS_KEY: string; SAFE_BROWSING_API_KEY?: string;
+  ADMIN_PASSWORD: string; SESSION_SECRET: string; RUNNER_TOKEN: string; CREDENTIALS_KEY: string; SAFE_BROWSING_API_KEY?: string; SIEMENS_LINK_CHECKER_URL?: string; SIEMENS_LINK_CHECKER_TOKEN?: string;
   RUNNER_COST_PER_HOUR_USD: string; COST_PER_1K_HTTP_VISITS_USD: string; COST_PER_1K_BROWSER_VISITS_USD: string;
 }
 
@@ -61,7 +61,7 @@ export function runCost(env: Env, mode: string, visits: number, elapsedS: number
 async function settings(env: Env) {
   const { results } = await env.DB.prepare('SELECT key,value FROM settings').all<{ key: string; value: string }>();
   const defaults = { daily_budget_usd: '50', monthly_budget_usd: '1000', max_vus: '200', max_visits_per_run: '50000', daily_visit_global_cap: '1000000', ramp_up_hours: '4', max_concurrent_runs: '20', worker_concurrency: '50',
-    max_checks_per_tick: '500', check_retention_days: '90', default_check_interval_minutes: '60', probe_interval_minutes: '1440', fingerprint_injector_enabled: '0', unique_fingerprint_per_visit: '0' };
+    max_checks_per_tick: '500', check_retention_days: '90', default_check_interval_minutes: '60', probe_interval_minutes: '1440', smartlink_respect_robots: '0', fingerprint_injector_enabled: '0', unique_fingerprint_per_visit: '0' };
   return { ...defaults, ...Object.fromEntries(results.map(r => [r.key, r.value])) };
 }
 async function spend(env: Env) {
@@ -223,12 +223,16 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       const m = body.metrics ?? {};
       const cost = runCost(env, run.mode, m.visits ?? 0, m.elapsed_s ?? 0);
       const key = `reports/${run.id}.json`;
-      await env.REPORTS.put(key, JSON.stringify(body), { httpMetadata: { contentType: 'application/json' } });
+      const networkHar = body.network_har ?? null;
+      const harKey = networkHar ? `reports/${run.id}.network.har` : null;
+      const { network_har: _networkHar, ...summaryBody } = body;
+      await env.REPORTS.put(key, JSON.stringify(summaryBody), { httpMetadata: { contentType: 'application/json' } });
+      if (harKey) await env.REPORTS.put(harKey, JSON.stringify(networkHar), { httpMetadata: { contentType: 'application/json' } });
       await env.DB.batch([
         env.DB.prepare(`UPDATE runs SET status=?, finished_at=?, visits=?, http_reqs=?, http_failed=?, p95_ms=?, page_ok=?, page_fail=?,
-          ad_containers_rendered=?, ad_request_failures=?, lcp_p90_ms=?, cost_usd=?, report_key=?, stop_reason=COALESCE(?,stop_reason) WHERE id=?`)
+          ad_containers_rendered=?, ad_request_failures=?, lcp_p90_ms=?, cost_usd=?, report_key=?, network_har_key=?, stop_reason=COALESCE(?,stop_reason) WHERE id=?`)
           .bind(body.status, now(), m.visits ?? 0, m.http_reqs ?? 0, m.http_failed ?? 0, m.p95_ms ?? null, m.page_ok ?? 0, m.page_fail ?? 0,
-            m.ad_containers_rendered ?? 0, m.ad_request_failures ?? 0, m.lcp_p90_ms ?? null, cost, key, body.stop_reason ?? null, run.id),
+            m.ad_containers_rendered ?? 0, m.ad_request_failures ?? 0, m.lcp_p90_ms ?? null, cost, key, harKey, body.stop_reason ?? null, run.id),
         env.DB.prepare(`INSERT INTO costs (date, run_id, category, amount_usd) VALUES (?,?,?,?)`).bind(today(), run.id, `runner_${run.mode}`, cost),
       ]);
       return json({ ok: true, cost_usd: cost });
@@ -346,6 +350,12 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     await env.DB.prepare(`UPDATE runs SET status='stopped', stop_reason='stopped by operator', finished_at=? WHERE id=? AND status IN ('queued')`).bind(now(), m[1]).run();
     return json({ ok: true });
   }
+  if ((m = /^\/api\/runs\/([\w-]+)\/network-har$/.exec(p))) {
+    const run = await env.DB.prepare('SELECT network_har_key FROM runs WHERE id=?').bind(m[1]).first<any>();
+    if (!run?.network_har_key) return json({ error: 'network HAR not available; enable ADTEST_K6_MITM on the runner' }, 404);
+    const o = await env.REPORTS.get(run.network_har_key);
+    return o ? new Response(o.body, { headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename=\"k6-${m[1]}.har\"` } }) : json({ error: 'network HAR missing' }, 404);
+  }
   if ((m = /^\/api\/runs\/([\w-]+)\/report$/.exec(p))) {
     const o = await env.REPORTS.get(`reports/${m[1]}.json`); return o ? new Response(o.body, { headers: { 'content-type': 'application/json' } }) : json({ error: 'no report' }, 404);
   }
@@ -425,7 +435,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const uniqueEnabled = String(b.unique_fingerprint_per_visit ?? current.unique_fingerprint_per_visit);
     if (uniqueEnabled === '1' && injectorEnabled !== '1')
       return json({ error: 'Unique fingerprint per visit requires Fingerprint Injector to be ON.' }, 400);
-    const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes', 'daily_visit_global_cap', 'ramp_up_hours', 'max_concurrent_runs', 'worker_concurrency', 'fingerprint_injector_enabled', 'unique_fingerprint_per_visit'];
+    const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes', 'smartlink_respect_robots', 'daily_visit_global_cap', 'ramp_up_hours', 'max_concurrent_runs', 'worker_concurrency', 'fingerprint_injector_enabled', 'unique_fingerprint_per_visit'];
     await env.DB.batch(Object.entries(b).filter(([k]) => allowed.includes(k)).map(([k, v]) => env.DB.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').bind(k, String(+v))));
     return json(await settings(env));
   }

@@ -5,6 +5,7 @@ const CP = process.env.CP || 'http://localhost:8787', P = 'http://127.0.0.1:8791
 const mock = spawn('node', [new URL('./smartlink-provider-mock.mjs', import.meta.url).pathname], { stdio: 'ignore' });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let cookie = '', pass = 0, fail = 0;
+const runnerApi = async (path, body) => { const r = await fetch(CP + path, { method: 'POST', headers: { authorization: `Bearer ${process.env.RUNNER_TOKEN || 'dev-runner-token'}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }); return r.json(); };
 const api = async (path, method = 'GET', body) => {
   const r = await fetch(CP + path, { method, headers: { 'content-type': 'application/json', cookie }, body: body == null ? undefined : typeof body === 'string' ? body : JSON.stringify(body) });
   const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
@@ -37,6 +38,20 @@ try {
   const list = await api('/api/smartlinks');
   ok('10 smartlinks registered with provider/campaign/labels/owner', Object.values(id).every(Boolean) && list.filter(l => Object.values(id).includes(l.id)).length === 10
     && list.find(l => l.id === id.good).labels === 'vpn,tier1' && list.find(l => l.id === id.good).owner === 'ops@team', list.length);
+
+  // Enable the explicit robots.txt policy for this acceptance scenario.
+  await api('/api/settings', 'PUT', { smartlink_respect_robots: '1' });
+
+  // 1b. region-specific browser-probe fan-out and lease isolation
+  await runnerApi('/api/runner/register', { runnerId: 'probe-jnb-test', kind: 'browser-probe', region: 'jnb' });
+  await runnerApi('/api/runner/register', { runnerId: 'probe-lhr-test', kind: 'browser-probe', region: 'lhr' });
+  const regional = await api(`/api/smartlinks/${id.good}/probe`, 'POST');
+  ok('manual browser probe fans out to each active region', regional.probe_ids?.length === 2 && regional.regions.join(',') === 'jnb,lhr', regional);
+  const wrongRegion = await runnerApi('/api/runner/probe-lease', { runnerId: 'probe-sin-test', region: 'sin' });
+  ok('runner in an unrequested region cannot steal a regional probe', wrongRegion.job === null, wrongRegion);
+  const jnbJob = await runnerApi('/api/runner/probe-lease', { runnerId: 'probe-jnb-test', region: 'jnb' });
+  const lhrJob = await runnerApi('/api/runner/probe-lease', { runnerId: 'probe-lhr-test', region: 'lhr' });
+  ok('each region leases only its own probe job', jnbJob.job?.requestedRegion === 'jnb' && lhrJob.job?.requestedRegion === 'lhr', { jnbJob, lhrJob });
 
   // 2. checks
   const r = {}; for (const k of Object.keys(id)) r[k] = await api(`/api/smartlinks/${id[k]}/check`, 'POST');
@@ -84,11 +99,20 @@ try {
   ok('abnormal latency detected', slow.total_ms >= 3000 && ov.alerts.some(a => a.link_id === id.slow && a.type === 'abnormal_latency'), slow);
 
   // 6. scheduled monitoring via Cron → Queue → consumer
+  await runnerApi('/api/runner/register', { runnerId: 'probe-jnb-test', kind: 'browser-probe', region: 'jnb' });
+  await runnerApi('/api/runner/register', { runnerId: 'probe-lhr-test', kind: 'browser-probe', region: 'lhr' });
   const before = (await api('/api/smartlinks/history')).length;
+  // Browser probes are independently scheduled; explicitly enable them on these links.
+  await api(`/api/smartlinks/${id.rot}`, 'PATCH', { probe_interval_minutes: 5 });
+  await api(`/api/smartlinks/${id.meta}`, 'PATCH', { probe_interval_minutes: 15 });
+  await api(`/api/smartlinks/${id.js}`, 'PATCH', { probe_interval_minutes: 1440 });
   await api('/api/smartlinks', 'POST', { url: `${P}/sl/good`, provider: 'Scheduled', interval_minutes: 5 });
   await fetch(`${CP}/__scheduled?cron=*/5+*+*+*+*`); await sleep(5000);
   const hist = await api('/api/smartlinks/history');
   ok('cron tick queued and executed a check for the never-checked link', hist.length > before && hist.some(h => h.provider === 'Scheduled'), { before, after: hist.length });
+  const scheduledProbes = await api('/api/smartlinks/probes');
+  const regionalScheduled = scheduledProbes.filter(p => [id.rot, id.meta, id.js].includes(p.link_id));
+  ok('scheduled browser probes fan out to each active region', [id.rot, id.meta, id.js].every(linkId => ['jnb', 'lhr'].every(region => regionalScheduled.some(p => p.link_id === linkId && p.requested_region === region))), regionalScheduled);
 
   // 7. provider reporting integration + genuine discrepancy
   const dates = [...Array(8)].map((_, i) => new Date(Date.now() - (8 - i) * 864e5).toISOString().slice(0, 10));
