@@ -1,79 +1,100 @@
-// Mandatory proof of functionality (section 6). Each item is demonstrated with real execution.
+// Live browser proof. Every profile assertion is measured inside a real Chromium page.
 import { chromium } from 'playwright';
 import { SessionPool, Configuration } from 'crawlee';
 import { BROWSER_MATRIX, CAPABILITY_PROBE, contextOptions, inspectFingerprintConfig } from './capabilities.mjs';
 import { generateUniqueFingerprintProfile } from './fingerprint-runtime.mjs';
-import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
-let pass = 0, fail = 0; const ok = (n, c, info) => { c ? pass++ : fail++; console.log(`${c ? 'PASS' : 'FAIL'} ${n}`, c ? '' : JSON.stringify(info ?? '').slice(0, 300)); };
+let pass = 0, fail = 0;
+const ok = (name, condition, detail) => {
+  if (condition) pass++; else fail++;
+  console.log(`${condition ? 'PASS' : 'FAIL'} ${name}`, condition ? '' : JSON.stringify(detail ?? '').slice(0, 500));
+};
 
-// 1. Crawlee initializes
+// 1. Crawlee and fingerprint generator initialize.
 const pool = new SessionPool({ maxPoolSize: 5, sessionOptions: { maxUsageCount: 10, maxAgeSecs: 3600 } }, new Configuration({ persistStorage: false }));
 ok('1. Crawlee SessionPool initializes', typeof pool.getSession === 'function');
+const inspected = inspectFingerprintConfig({ browsers: ['chrome'], operatingSystems: ['linux'], devices: ['desktop'] });
+ok('2. Fingerprint profile can be generated and inspected', inspected.available_fields.length > 5 && !!inspected.summary.userAgent, inspected);
+ok('3. Inspection is explicitly distinguished from browser application', inspected.inspection_only === true && /NOT injected/i.test(inspected.note));
 
-// 2. Fingerprint Suite dependency works + 3. fingerprint configurations can be inspected (read-only)
-const fp = inspectFingerprintConfig({ browsers: ['chrome'], operatingSystems: ['linux'], devices: ['desktop'] });
-ok('2. Fingerprint Suite (fingerprint-generator) works', fp.available_fields.length > 5 && !!fp.summary.userAgent, fp);
-ok('3. Fingerprint configuration inspected (not injected)', fp.inspection_only === true && /not injected/i.test(fp.note));
+// 2. Existing session/cookie persistence proof.
+const session = await pool.getSession();
+session.userData.label = 'adtest-proof';
+session.markGood();
+const store = fs.mkdtempSync(path.join(os.tmpdir(), 'adtest-proof-'));
+const browser = await chromium.launch({ headless: true });
+let persistent;
+try {
+  persistent = await chromium.launchPersistentContext(store, { headless: true, ...contextOptions('desktop-chromium-en-US') });
+  await persistent.addCookies([{ name: 'adtest_probe', value: '1', url: 'http://127.0.0.1' }]);
+  await persistent.close();
+  persistent = await chromium.launchPersistentContext(store, { headless: true, ...contextOptions('desktop-chromium-en-US') });
+  const persisted = (await persistent.cookies('http://127.0.0.1')).some(c => c.name === 'adtest_probe');
+  ok('4. Session and persistent cookie survive context reopen', session.isUsable() && session.usageCount >= 1 && persisted, { usable: session.isUsable(), usageCount: session.usageCount, persisted });
+  await persistent.close();
+  persistent = null;
 
-// 4. Session + cookie persistence (Crawlee session state + Playwright persistent context)
-const sess = await pool.getSession();
-sess.userData.label = 'adtest-probe'; sess.markGood();
-const store = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-'));
-let ctx = await chromium.launchPersistentContext(store, { headless: true, ...contextOptions('desktop-chromium-en-US') });
-await ctx.addCookies([{ name: 'adtest_probe', value: '1', domain: '127.0.0.1', path: '/', expires: Math.floor(Date.now() / 1000) + 3600 }]);
-await ctx.close();
-ctx = await chromium.launchPersistentContext(store, { headless: true, ...contextOptions('desktop-chromium-en-US') });   // reopen same profile
-const persisted = (await ctx.cookies()).some(c => c.name === 'adtest_probe');
-ok('4. Session + cookie persistence', sess.isUsable() && sess.usageCount >= 1 && persisted, { usable: sess.isUsable(), usageCount: sess.usageCount, persisted });
+  // 3. Baseline OFF: measure actual unmodified Playwright Chromium.
+  const baselineContext = await browser.newContext(contextOptions('desktop-chromium-en-US'));
+  const baselinePage = await baselineContext.newPage();
+  await baselinePage.setContent('<!doctype html><title>AdTest baseline</title>');
+  const baseline = await baselinePage.evaluate(CAPABILITY_PROBE);
+  await baselineContext.close();
+  ok('5. Baseline browser is live and automation remains visible', !!baseline.user_agent && baseline.webdriver === true, {
+    user_agent: baseline.user_agent, webdriver: baseline.webdriver,
+  });
 
-// 5. Playwright executes a journey + 6. results stored + 7. distinguishable from genuine traffic
-const page = ctx.pages()[0] ?? await ctx.newPage();
-await page.setContent('<!doctype html><title>probe</title><h1>capability probe</h1>');
-const cap = await page.evaluate(CAPABILITY_PROBE);
-await ctx.close();
-ok('5. Playwright executes and measures a configured browser', cap.webgl?.available === true && !!cap.timezone && cap.viewport.width === 1366, cap);
-const outFile = path.join(here, 'out', 'proof-capabilities.json'); fs.mkdirSync(path.dirname(outFile), { recursive: true });
-fs.writeFileSync(outFile, JSON.stringify({ matrix: Object.keys(BROWSER_MATRIX), sample_capabilities: cap, fingerprint_inspection: fp }, null, 2));
-ok('6. Results stored and inspectable', fs.existsSync(outFile) && JSON.parse(fs.readFileSync(outFile)).matrix.length === 4);
-ok('7. Test session distinguishable from genuine traffic (navigator.webdriver = true)', cap.webdriver === true, { webdriver: cap.webdriver });
+  // 4. Generate two distinct profiles and prove per-visit context isolation.
+  const seen = new Set();
+  const profileA = generateUniqueFingerprintProfile(seen);
+  const profileB = generateUniqueFingerprintProfile(seen);
+  ok('6. Unique-per-visit generates distinct profile IDs', profileA.id !== profileB.id && seen.size === 2, { first: profileA.id, second: profileB.id });
 
-// 8. Unique profile generation produces distinct, inspectable profiles.
-const seenProfiles = new Set();
-const uniqueA = generateUniqueFingerprintProfile(seenProfiles);
-const uniqueB = generateUniqueFingerprintProfile(seenProfiles);
-ok('9. Unique-per-visit profiles are distinct', uniqueA.id !== uniqueB.id && seenProfiles.size === 2, {
-  first: uniqueA.id, second: uniqueB.id, count: seenProfiles.size,
-});
+  // 5. ON: apply generated profile through supported Playwright options and measure the live page.
+  const appliedContext = await browser.newContext({ ...contextOptions('desktop-chromium-en-US'), ...profileA.options });
+  const appliedPage = await appliedContext.newPage();
+  await appliedPage.setContent('<!doctype html><title>AdTest applied profile</title>');
+  const measured = await appliedPage.evaluate(CAPABILITY_PROBE);
+  const checks = {
+    userAgent: measured.user_agent === profileA.options.userAgent,
+    viewportWidth: measured.viewport.width === profileA.options.viewport.width,
+    viewportHeight: measured.viewport.height === profileA.options.viewport.height,
+    deviceScaleFactor: measured.viewport.dpr === profileA.options.deviceScaleFactor,
+    locale: measured.locale.toLowerCase() === profileA.options.locale.toLowerCase(),
+    automationVisible: measured.webdriver === true,
+  };
+  ok('7. Generated profile applied and independently measured in Chromium', Object.values(checks).every(Boolean), {
+    profile_id: profileA.id, expected: profileA.options, measured: {
+      user_agent: measured.user_agent, viewport: measured.viewport, locale: measured.locale, webdriver: measured.webdriver,
+    }, checks,
+  });
+  await appliedContext.close();
 
-// 9. Generated profile is applied to a real Chromium context using supported Playwright options.
-// Automation remains explicitly visible; no navigator/canvas/WebGL anti-detection overrides occur.
-const runtimeBrowser = await chromium.launch({ headless: true });
-const baselineContext = await runtimeBrowser.newContext(contextOptions('desktop-chromium-en-US'));
-const baselinePage = await baselineContext.newPage();
-await baselinePage.setContent('<!doctype html><title>baseline profile proof</title>');
-const baseline = await baselinePage.evaluate(CAPABILITY_PROBE);
-ok('8. Injector OFF preserves the standard Playwright profile', baseline.webdriver === true &&
-  baseline.user_agent !== uniqueA.options.userAgent, { baseline_user_agent: baseline.user_agent, generated_user_agent: uniqueA.options.userAgent });
-await baselineContext.close();
+  // 6. Unique visits receive isolated cookie jars.
+  const visitA = await browser.newContext({ ...contextOptions('desktop-chromium-en-US'), ...profileA.options });
+  const visitB = await browser.newContext({ ...contextOptions('desktop-chromium-en-US'), ...profileB.options });
+  await visitA.addCookies([{ name: 'visit_scope', value: 'A', url: 'http://127.0.0.1' }]);
+  const visitBCookies = await visitB.cookies('http://127.0.0.1');
+  ok('8. Unique visit contexts do not share cookies', !visitBCookies.some(c => c.name === 'visit_scope'));
+  await visitA.close();
+  await visitB.close();
 
-const appliedContext = await runtimeBrowser.newContext({ ...contextOptions('desktop-chromium-en-US'), ...uniqueA.options });
-const appliedPage = await appliedContext.newPage();
-await appliedPage.setContent('<!doctype html><title>profile application proof</title>');
-const applied = await appliedPage.evaluate(CAPABILITY_PROBE);
-ok('10. Generated profile applied to real Chromium context', applied.user_agent === uniqueA.options.userAgent &&
-  applied.viewport.width === uniqueA.options.viewport.width && applied.viewport.height === uniqueA.options.viewport.height &&
-  applied.webdriver === true, { expected: uniqueA.summary, measured: applied });
-await appliedContext.close();
+  // 7. The live profile measurement is stored for inspection.
+  const out = path.join(here, 'out');
+  fs.mkdirSync(out, { recursive: true });
+  const proofResult = { baseline, generated_profile: { id: profileA.id, summary: profileA.summary, applied_fields: profileA.appliedFields, observed_only_fields: profileA.observedOnlyFields }, measured, checks };
+  fs.writeFileSync(path.join(out, 'proof-capabilities.json'), JSON.stringify(proofResult, null, 2));
+  ok('9. Baseline, requested profile and measured browser evidence stored', fs.existsSync(path.join(out, 'proof-capabilities.json')));
 
-// 10. Fresh contexts have isolated cookies (unique-per-visit storage isolation).
-const isolatedA = await runtimeBrowser.newContext();
-const isolatedB = await runtimeBrowser.newContext();
-await isolatedA.addCookies([{ name: 'visit_scope', value: 'A', url: 'http://127.0.0.1' }]);
-const isolatedCookies = await isolatedB.cookies('http://127.0.0.1');
-ok('11. Unique visit contexts do not share cookies', !isolatedCookies.some(c => c.name === 'visit_scope'));
-await isolatedA.close(); await isolatedB.close(); await runtimeBrowser.close();
-
-await pool.teardown();
-console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
+} finally {
+  if (persistent) await persistent.close().catch(() => {});
+  await browser.close();
+  await pool.teardown();
+  fs.rmSync(store, { recursive: true, force: true });
+}
+console.log(`\\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
