@@ -63,7 +63,7 @@ export async function reconcile(env: Env, opts: { network?: string; days?: numbe
     const [network, date] = k.split('\u0000'); const rep = repMap.get(k), fp = fpMap.get(k);
     const c = classify(rep, fp);
     const missingImpressions = rep && fp?.impressions != null ? Math.max(0, fp.impressions - (rep.impressions || 0)) : null;
-    const observedEcpm = rep && rep.impressions > 0 && Number.isFinite(rep.revenue_usd)
+    const observedEcpm = rep && rep.currency === 'USD' && rep.impressions > 0 && Number.isFinite(rep.revenue_usd)
       ? +(rep.revenue_usd / rep.impressions * 1000).toFixed(4) : null;
     const estimatedExposureUsd = c.status === 'under_reported' && missingImpressions != null && observedEcpm != null
       ? +(missingImpressions * observedEcpm / 1000).toFixed(2) : null;
@@ -72,7 +72,8 @@ export async function reconcile(env: Env, opts: { network?: string; days?: numbe
       first_party: fp ? { sessions: fp.sessions, ad_requests: fp.ad_requests, impressions: fp.impressions, clicks: fp.clicks, source: fp.source } : null,
       ...c, missing_impressions: missingImpressions, observed_ecpm_usd: observedEcpm,
       estimated_revenue_exposure_usd: estimatedExposureUsd,
-      estimate_basis: estimatedExposureUsd == null ? null : 'first-party impressions minus provider impressions, multiplied by same-day provider-reported revenue per 1,000 provider impressions',
+      estimate_basis: estimatedExposureUsd == null ? null : 'first-party impressions minus provider impressions, multiplied by same-day provider-reported USD revenue per 1,000 provider impressions',
+      estimate_block_reason: estimatedExposureUsd == null ? (rep && rep.currency !== 'USD' ? 'Provider revenue is not denominated in USD; no USD exposure estimate is produced without a documented FX conversion.' : 'Comparable first-party impressions and a valid USD provider revenue basis are required.') : null,
       evidence_receipt: {
         receipt_id: `${network}:${date}`, date, network,
         provider_source: rep?.source ?? null, first_party_source: fp?.source ?? null,
@@ -81,7 +82,7 @@ export async function reconcile(env: Env, opts: { network?: string; days?: numbe
         missing_impressions: missingImpressions, observed_ecpm_usd: observedEcpm,
         estimated_revenue_exposure_usd: estimatedExposureUsd,
         classification: c.status,
-        limitation: estimatedExposureUsd == null ? 'No comparable first-party impression and provider revenue basis; no financial estimate is made.'
+        limitation: estimatedExposureUsd == null ? (rep && rep.currency !== 'USD' ? 'Provider revenue is not USD. No USD estimate is made because no exchange-rate source, timestamp or conversion method has been supplied.' : 'No comparable first-party impression and provider USD revenue basis; no financial estimate is made.')
           : 'Indicative exposure only. It is not confirmed lost revenue, a receivable, or proof of provider underpayment. Validate ad-unit eligibility, fill, counting windows, invalid-traffic adjustments and reporting definitions.'
       }
     };
