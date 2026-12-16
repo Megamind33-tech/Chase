@@ -44,3 +44,5 @@ jobs:
           cache-dependency-path: adtest-engine/control-plane/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: node --check public/app.js
+      - run: npx wrangler deploy --dry-run
