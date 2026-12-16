@@ -19,6 +19,7 @@ const resolve = src => /^https?:/.test(src) ? src : src.startsWith('/') ? ORIGIN
 export const options = {
   scenarios: { visits: { executor: 'shared-iterations', vus: job.vus, iterations: job.visits_target, maxDuration: `${job.duration_s}s` } },
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'max'],
+  // Keep synthetic automation identifiable to the target; visitor IDs remain internal.
   userAgent: `AdTestEngine-k6/1.0 (synthetic; +run ${job.runId})`,
 };
 
@@ -34,17 +35,14 @@ function withLab(url) {
 
 export default function () {
   const pages = (P.pages && P.pages.length) ? P.pages : [PATH0];
+  // Unique per visit, stable across its pages; used only for the private test collector.
   const visitorId = `synthetic-${job.runId}-${__VU}-${__ITER}`;
-  const identityQuery = `adtest_visitor=${encodeURIComponent(visitorId)}&adtest_synthetic=1&automation_disclosed=true`;
-  const requestHeaders = {
-    'X-AdTest-Synthetic': 'true',
-    'X-AdTest-Synthetic-Visitor': visitorId,
-  };
   visitAttempt.add(1);
   for (let pi = 0; pi < pages.length; pi++) {
     const path = pages[pi];
-    const url = withLab(appendQuery(`${ORIGIN}${path}`, identityQuery));
-    const res = http.get(url, { headers: requestHeaders, tags: { synthetic: 'true', page: path } });
+    const url = withLab(`${ORIGIN}${path}`);
+    // No internal visitor ID, collector URL, ingest key, or synthetic query flag is sent to the target.
+    const res = http.get(url, { tags: { page: path } });
     pageTime.add(res.timings.duration);
     if (!check(res, { 'page 200': r => r.status === 200 })) { pageFail.add(1); continue; }
     pageOk.add(1);
@@ -56,17 +54,17 @@ export default function () {
     doc.find('script[src]').each((_, s) => {
       const src = s.attributes().src && s.attributes().src.value;
       if (src && new RegExp(P.ad_request_pattern || 'adtag').test(src)) {
-        const r = http.get(resolve(src), { tags: { kind: 'ad_request', synthetic: 'true' }, headers: requestHeaders });
+        const r = http.get(resolve(src), { tags: { kind: 'ad_request' } });
         if (r.status !== 200) adReqFail.add(1);
       }
     });
-    // Synthetic impression pipeline: events are sent ONLY to the configured test collector.
+    // Internal synthetic impression events go ONLY to the configured test collector.
     slots.each((_, el) => {
       const r = http.post(job.collector, JSON.stringify({ run: job.runId, k: job.ingest_key, type: 'impression',
         placement: el.attributes()['data-ad-slot'].value, session: visitorId,
         visitor: { id: visitorId, type: 'synthetic' },
         automation_disclosed: true }),
-        { headers: { 'content-type': 'application/json' }, tags: { kind: 'synthetic_event', synthetic: 'true' } });
+        { headers: { 'content-type': 'application/json' }, tags: { kind: 'synthetic_event' } });
       if (r.status === 200) synthImp.add(1); else synthFail.add(1);
     });
     sleep(Math.max(0.3, P.think_time_s ?? 1));
