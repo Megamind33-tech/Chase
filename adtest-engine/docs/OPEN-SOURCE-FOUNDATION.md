@@ -51,8 +51,9 @@ Two paths check a smartlink:
 Both write to the same `smartlink_checks` and `smartlink_hops` tables, so history, anomaly
 detection and the analyst treat them the same way. k6 can optionally run through mitmproxy for request-level
 diagnostics; this captures a separate HAR artifact in R2 and is disabled for normal benchmark runs to avoid proxy overhead. A check's `location` is `cf-<colo>` or
-`runner:<RUNNER_REGION>`, both real places where the check ran. To compare geographies, deploy
-probe runners in those regions.
+`runner:<RUNNER_REGION>`, both real places where the check ran. The scheduler fans each due browser
+probe out to one region-specific queue item per healthy registered browser-probe region; runners can
+lease only jobs assigned to their own region. Deploy runners in those regions to compare geographies.
 
 ## Policy settings (deliberate)
 | Component | Setting | Why |
@@ -85,7 +86,7 @@ A sample report is in `docs/sample-probe-report.html`.
 
 ## Deployment and operational verification
 - Browser-probe and k6 Docker images are built from their checked-in Dockerfiles.
-- Fly.io templates and `deploy/deploy-runners.sh` create one runner app per region and runner type; browser-probe apps mount persistent profile volumes.
+- Fly.io templates and `deploy/deploy-runners.sh` create one runner app per region and runner type; browser-probe apps mount persistent profile volumes. D1 stores a requested region per probe, and each active region gets its own probe job.
 - The dashboard exposes browser probe reports and HAR downloads under **Smartlink Intelligence → Browser Probe Reports**.
 - k6 mitmproxy capture is available with `ADTEST_K6_MITM=1`; it is opt-in because it changes measured latency and throughput.
 - Real geographic coverage still requires running the GitHub Actions deployment workflow with configured Fly and Cloudflare secrets, then confirming runner heartbeats in Infrastructure.
