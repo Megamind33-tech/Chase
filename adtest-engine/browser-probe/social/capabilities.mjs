@@ -58,9 +58,12 @@ export const CAPABILITY_PROBE = () => {
 };
 
 // Playwright newContext options for a named configuration (reproducible emulation only).
+export const browserEngineFor = (name) => name === 'mobile-iphone14-ja-JP' ? 'webkit' : 'chromium';
+
 export const contextOptions = (name) => {
   const cfg = BROWSER_MATRIX[name]; if (!cfg) throw new Error(`unknown browser config ${name}`);
-  return { ...cfg };
+  const { defaultBrowserType, ...options } = cfg;
+  return { ...options };
 };
 
 // Read-only inspection of a Fingerprint Suite configuration. Generates a sample fingerprint and
