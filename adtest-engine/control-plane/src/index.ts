@@ -298,14 +298,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       g.total++; if (r.online) g.online++; g.kinds[r.kind] = (g.kinds[r.kind] || 0) + 1; }
     return json({ runners, regions: Object.values(byRegion) });
   }
-  if ((m = /^\\/api\\/reconciliation\\/receipt\\/(\\w+)\\/(\\d{4}-\\d{2}-\\d{2})$/.exec(p)) && M === 'GET') {
+  if ((m = /^\/api\/reconciliation\/receipt\/(\w+)\/(\d{4}-\d{2}-\d{2})$/.exec(p)) && M === 'GET') {
     const result = await reconcile(env, { network: m[1], days: 180 });
     const row = result.rows.find(x => x.date === m![2]);
     if (!row?.evidence_receipt) return json({ error: 'evidence receipt not found' }, 404);
-    const filename = `chase-receipt-${m[1]}-${m[2]}.json`;
+    const filename = \`chase-receipt-\${m[1]}-\${m[2]}.json\`;
     return new Response(JSON.stringify(row.evidence_receipt, null, 2), { headers: {
       'content-type': 'application/json; charset=utf-8',
-      'content-disposition': `attachment; filename="${filename}"`,
+      'content-disposition': \`attachment; filename="\${filename}"\`,
       'cache-control': 'no-store',
     } });
   }
