@@ -2,6 +2,7 @@
 import { chromium } from 'playwright';
 import { SessionPool, Configuration } from 'crawlee';
 import { BROWSER_MATRIX, CAPABILITY_PROBE, contextOptions, inspectFingerprintConfig } from './capabilities.mjs';
+import { generateUniqueFingerprintProfile } from './fingerprint-runtime.mjs';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -37,6 +38,42 @@ const outFile = path.join(here, 'out', 'proof-capabilities.json'); fs.mkdirSync(
 fs.writeFileSync(outFile, JSON.stringify({ matrix: Object.keys(BROWSER_MATRIX), sample_capabilities: cap, fingerprint_inspection: fp }, null, 2));
 ok('6. Results stored and inspectable', fs.existsSync(outFile) && JSON.parse(fs.readFileSync(outFile)).matrix.length === 4);
 ok('7. Test session distinguishable from genuine traffic (navigator.webdriver = true)', cap.webdriver === true, { webdriver: cap.webdriver });
+
+// 8. Unique profile generation produces distinct, inspectable profiles.
+const seenProfiles = new Set();
+const uniqueA = generateUniqueFingerprintProfile(seenProfiles);
+const uniqueB = generateUniqueFingerprintProfile(seenProfiles);
+ok('9. Unique-per-visit profiles are distinct', uniqueA.id !== uniqueB.id && seenProfiles.size === 2, {
+  first: uniqueA.id, second: uniqueB.id, count: seenProfiles.size,
+});
+
+// 9. Generated profile is applied to a real Chromium context using supported Playwright options.
+// Automation remains explicitly visible; no navigator/canvas/WebGL anti-detection overrides occur.
+const runtimeBrowser = await chromium.launch({ headless: true });
+const baselineContext = await runtimeBrowser.newContext(contextOptions('desktop-chromium-en-US'));
+const baselinePage = await baselineContext.newPage();
+await baselinePage.setContent('<!doctype html><title>baseline profile proof</title>');
+const baseline = await baselinePage.evaluate(CAPABILITY_PROBE);
+ok('8. Injector OFF preserves the standard Playwright profile', baseline.webdriver === true &&
+  baseline.user_agent !== uniqueA.options.userAgent, { baseline_user_agent: baseline.user_agent, generated_user_agent: uniqueA.options.userAgent });
+await baselineContext.close();
+
+const appliedContext = await runtimeBrowser.newContext({ ...contextOptions('desktop-chromium-en-US'), ...uniqueA.options });
+const appliedPage = await appliedContext.newPage();
+await appliedPage.setContent('<!doctype html><title>profile application proof</title>');
+const applied = await appliedPage.evaluate(CAPABILITY_PROBE);
+ok('10. Generated profile applied to real Chromium context', applied.user_agent === uniqueA.options.userAgent &&
+  applied.viewport.width === uniqueA.options.viewport.width && applied.viewport.height === uniqueA.options.viewport.height &&
+  applied.webdriver === true, { expected: uniqueA.summary, measured: applied });
+await appliedContext.close();
+
+// 10. Fresh contexts have isolated cookies (unique-per-visit storage isolation).
+const isolatedA = await runtimeBrowser.newContext();
+const isolatedB = await runtimeBrowser.newContext();
+await isolatedA.addCookies([{ name: 'visit_scope', value: 'A', url: 'http://127.0.0.1' }]);
+const isolatedCookies = await isolatedB.cookies('http://127.0.0.1');
+ok('11. Unique visit contexts do not share cookies', !isolatedCookies.some(c => c.name === 'visit_scope'));
+await isolatedA.close(); await isolatedB.close(); await runtimeBrowser.close();
 
 await pool.teardown();
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
