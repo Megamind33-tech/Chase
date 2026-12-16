@@ -23,12 +23,12 @@ function publicTestUrl(raw: string): URL | null {
   try {
     const u = new URL(raw);
     if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password) return null;
-    const h = u.hostname.toLowerCase().replace(/^\\[|\\]$/g, '');
+    const h = u.hostname.toLowerCase();
     if (!h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') ||
         h.endsWith('.internal') || h.endsWith('.test') || h.endsWith('.invalid') || h.endsWith('.example')) return null;
     if (h.includes(':')) return null; // reject IPv6 literals for external runner jobs
     const p = h.split('.');
-    if (p.length === 4 && p.every(x => /^\\d{1,3}$/.test(x) && +x <= 255)) {
+    if (p.length === 4 && p.every(x => /^\d{1,3}$/.test(x) && +x <= 255)) {
       const [a,b,c,d] = p.map(Number);
       if (a === 0 || a === 10 || a === 127 || a >= 224 ||
           (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
@@ -365,13 +365,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const r = await env.DB.prepare(`SELECT ivt_label, ivt_reasons, COUNT(*) n FROM synthetic_events GROUP BY ivt_label, ivt_reasons ORDER BY n DESC`).all();
     return json(r.results);
   }
-  if (p === '/api/targets' && M === 'GET') return json((await env.DB.prepare('SELECT * FROM authorized_targets').all()).results);
-  if (p === '/api/targets' && M === 'POST') {
-    const { host, note } = await req.json<any>(); const token = `adtest-${uid()}`;
-    await env.DB.prepare('INSERT OR REPLACE INTO authorized_targets (host, verify_token, note) VALUES (?,?,?)').bind(host, token, note ?? null).run();
-    return json({ host, verify_token: token, instructions: `Serve this token at https://${host}/.well-known/adtest-verify.txt` });
   }
-  if ((m = /^\/api\/targets\/([^/]+)\/verify$/.exec(p)) && M === 'POST') return json({ verified: await verifyHost(decodeURIComponent(m[1]), env) });
   if (p === '/api/integrations') {
     const rows = (await env.DB.prepare('SELECT network, enabled, status, last_sync_at, last_success_at, last_error, config FROM integrations').all<any>()).results;
     return json(ADAPTERS.map(a => { const r = rows.find(x => x.network === a.id);
