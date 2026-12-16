@@ -90,7 +90,7 @@ const V = {
     return `<div class="card">${table(r, [['Created', 0, x => x.created_at.slice(0, 16).replace('T', ' ')], ['Campaign', 'campaign'], ['Mode', 'mode'], ['Trigger', 'trigger'], ['Status', 0, st], ['Visits', 0, x => n(x.visits)], ['Cost', 0, x => usd(x.cost_usd)], ['Runner', 'runner_id'], ['Reason', 'stop_reason'], ['', 0, x => ['queued', 'leased', 'running'].includes(x.status) ? `<button class="sm ghost" data-stop="${x.id}">Stop</button>` : '']])}</div>`; },
   async 'Infrastructure costs'() { const c = await api('/costs'); const rr = await api('/runners');
     return `<div class="grid">${rr.regions.map(g => kpi(`Region ${esc(g.region)}`, `${g.online}/${g.total} <span class="muted" style="font-size:13px">online</span>`, Object.entries(g.kinds).map(([k, n]) => `<span class="tag syn">${esc(k)}×${n}</span>`).join(''))).join('') || '<div class="card muted">No runners registered yet. Deploy with deploy/deploy-runners.sh.</div>'}</div>
-      <div class="card"><h3>Runners</h3>${table(rr.runners, [['Runner', 'id'], ['Kind', 'kind'], ['Region', 'region'], ['Status', 0, x => x.online ? '<span class="s-succeeded">online</span>' : '<span class="s-failed">offline</span>'], ['Jobs done', 'jobs_done'], ['Last seen', 0, x => x.last_seen.slice(0, 16).replace('T', ' ')]])}</div><br>
+      <div class="card"><h3>Runners</h3>${table(rr.runners, [['Runner', 'id'], ['Kind', 'kind'], ['Region', 0, x => esc(x.region || x.requested_region || 'waiting for runner')], ['Status', 0, x => x.online ? '<span class="s-succeeded">online</span>' : '<span class="s-failed">offline</span>'], ['Jobs done', 'jobs_done'], ['Last seen', 0, x => x.last_seen.slice(0, 16).replace('T', ' ')]])}</div><br>
       <div class="card"><h3>Budget</h3>${budgetBars(c.budget)}</div><br><div class="grid">${c.cost_per_1k.map(x => kpi(`Cost / 1k ${x.mode} visits`, x.per_1k_usd != null ? usd(x.per_1k_usd) : '—')).join('')}</div>
       <div class="card"><h3>Daily infrastructure spend</h3>${table(c.daily, [['Date', 'date'], ['USD', 0, x => usd(x.usd)]])}</div>`; },
   async Settings() { const s = await api('/settings');
@@ -252,7 +252,7 @@ document.addEventListener('click', async e => {
     if (t.autonomousRefresh) render();
     if (t.sync) alert(JSON.stringify(await api(`/integrations/${t.sync}/sync`, { method: 'POST' })));
     if (t.csv) { const csv = prompt('Paste CSV: date,impressions,clicks,revenue_usd'); if (csv) alert(JSON.stringify(await api(`/integrations/${t.csv}/import-csv`, { method: 'POST', body: csv }))); }
-    if (t.slprobe) { const q = await api(`/smartlinks/${t.slprobe}/probe`, { method: 'POST' }); alert(`Browser probe #${q.probe_id} queued`); render(); return; }
+    if (t.slprobe) { const q = await api(`/smartlinks/${t.slprobe}/probe`, { method: 'POST' }); alert(`Browser probes queued for ${q.regions.join(', ')} (${q.probe_ids.length} regional job${q.probe_ids.length === 1 ? '' : 's'})`); render(); return; }
   if (t.probesrefresh) { render(); return; }
   if (t.ask) { await showAnswer(t.ask); return; }
     if (t.slcheck) { const r = await api(`/smartlinks/${t.slcheck}/check`, { method: 'POST' }); alert(`${r.outcome ?? r.skipped}${r.final_url ? ' → ' + r.final_url : ''}`); }
