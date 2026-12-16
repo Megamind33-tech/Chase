@@ -55,7 +55,7 @@ async function startK6Mitm(dir) {
   throw new Error(`mitmproxy failed to become ready: ${stderr}`);
 }
 async function stopK6Mitm(proxy) {
-  if (!proxy) return;
+  if (!proxy || proxy.proc.exitCode !== null || proxy.proc.signalCode !== null) return;
   await new Promise(resolve => {
     const timeout = setTimeout(() => { proxy.proc.kill('SIGKILL'); resolve(); }, 8000);
     proxy.proc.once('exit', () => { clearTimeout(timeout); resolve(); });
@@ -79,6 +79,7 @@ async function runJob(job) {
     k6Env.HTTP_PROXY = proxyUrl;
     k6Env.HTTPS_PROXY = proxyUrl;
     k6Env.NO_PROXY = [process.env.NO_PROXY, process.env.no_proxy, collectorHost].filter(Boolean).join(',');
+    k6Env.no_proxy = k6Env.NO_PROXY;
     k6Env.SSL_CERT_FILE = proxy.caPath;
     if (job.mode === 'browser') {
       k6Env.K6_BROWSER_ARGS = [process.env.K6_BROWSER_ARGS || 'no-sandbox',
@@ -102,7 +103,11 @@ async function runJob(job) {
   }, 3000);
   const code = await done; clearInterval(hb);
   await stopK6Mitm(proxy);
-  const networkHar = proxy && fs.existsSync(proxy.harPath) ? JSON.parse(fs.readFileSync(proxy.harPath, 'utf8')) : null;
+  let networkHar = null;
+  if (proxy && fs.existsSync(proxy.harPath)) {
+    try { networkHar = JSON.parse(fs.readFileSync(proxy.harPath, 'utf8')); }
+    catch (e) { log('mitmproxy HAR parse failed:', e.message); }
+  }
   const s = fs.existsSync(summary) ? JSON.parse(fs.readFileSync(summary, 'utf8')) : { metrics: {} };
   const M = s.metrics, c = n => M[n]?.count ?? 0;
   const metrics = {
