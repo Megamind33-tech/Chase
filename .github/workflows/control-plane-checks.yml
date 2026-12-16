@@ -31,6 +31,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: TypeScript typecheck
         run: npm run typecheck
+      - name: Configure a local-only D1 identifier
+        run: sed -i 's/REPLACE_WITH_D1_ID/00000000-0000-4000-8000-000000000001/' wrangler.toml
       - name: Configure isolated local test secrets
         shell: bash
         run: |
