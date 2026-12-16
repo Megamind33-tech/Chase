@@ -1,0 +1,34 @@
+# AdTest Engine — runner fleet for local/staging use.
+#
+# The control plane (Cloudflare Worker, D1, R2, Queue, Durable Object) is deployed with Wrangler,
+# not here — see control-plane/README and docs/DEPLOYMENT.md. This compose brings up the two
+# external runner types, which Cloudflare cannot host (they run the k6 Go binary and Chromium).
+#
+#   CONTROL_PLANE_URL=https://<worker-host> RUNNER_TOKEN=<token> docker compose up --build
+#
+# Both runners poll the control plane and authenticate with RUNNER_TOKEN (set as a Worker secret).
+services:
+  k6-runner:
+    build:
+      context: .
+      dockerfile: runner/Dockerfile
+    environment:
+      CONTROL_PLANE_URL: ${CONTROL_PLANE_URL:?set CONTROL_PLANE_URL}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?set RUNNER_TOKEN}
+      RUNNER_ID: k6-${HOSTNAME:-local}
+    restart: unless-stopped
+
+  browser-probe:
+    build:
+      context: ./browser-probe
+      dockerfile: Dockerfile
+    environment:
+      CONTROL_PLANE_URL: ${CONTROL_PLANE_URL:?set CONTROL_PLANE_URL}
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?set RUNNER_TOKEN}
+      RUNNER_REGION: ${RUNNER_REGION:-local}          # declared physical location, used as the check's measured location
+    volumes:
+      - probe-profiles:/app/.profiles                 # persist per-link browser sessions across restarts
+    restart: unless-stopped
+
+volumes:
+  probe-profiles:

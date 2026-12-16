@@ -7,6 +7,7 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import net from 'node:net';
+import { CAPABILITY_PROBE } from './social/capabilities.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const MITMDUMP = process.env.MITMDUMP || path.join(here, '.venv/bin/mitmdump');
@@ -65,6 +66,8 @@ export async function probe(url, { out, profileDir, linkId } = {}) {
     return n ? { ttfb_ms: Math.round(n.responseStart), dom_content_loaded_ms: Math.round(n.domContentLoadedEventEnd), load_ms: Math.round(n.loadEventEnd), lcp_ms: Math.round(window.__adtestLcp) } : null; }).catch(() => null);
   const storage = await page.evaluate(() => ({ localStorage: Object.keys(localStorage), sessionStorage: Object.keys(sessionStorage) })).catch(() => null);
   const consent = await page.evaluate(CMP_PROBE).catch(() => null);
+  // Browser fingerprint READ-OUT: measured, not injected. navigator.webdriver stays true.
+  const capabilities = await page.evaluate(CAPABILITY_PROBE).catch(() => null);
   const title = await page.title().catch(() => null);
   const finalUrl = page.url();
   await page.screenshot({ path: path.join(dir, 'final.png') }).catch(() => {});
@@ -87,7 +90,7 @@ export async function probe(url, { out, profileDir, linkId } = {}) {
     performance: perf,
     cookies: { before: cookiesBefore.length, after: cookies.length,
       items: cookies.map(c => ({ name: c.name, domain: c.domain, party: site(c.domain.replace(/^\./, '')) === finalSite ? 'first' : 'third', secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, session: c.expires === -1 })) },
-    storage, consent: consent && { ...consent, cmp_detected: Object.values(consent).some(Boolean),
+    storage, browser_profile: capabilities, webdriver_visible: capabilities ? capabilities.webdriver === true : null, consent: consent && { ...consent, cmp_detected: Object.values(consent).some(Boolean),
       cookies_set_without_interaction: cookies.length - cookiesBefore.length, note: 'Passive analysis only: the probe never clicks consent dialogs.' },
     network: { requests: flows.filter(f => !f.blocked).length, blocked: flows.filter(f => f.blocked).map(f => ({ host: f.host, reason: f.blocked })),
       errors: flows.filter(f => f.error).map(f => ({ url: f.url, error: f.error })), upstream_tls_ok: docs.filter(d => d.url.startsWith('https:')).every(d => d.server_tls) },
@@ -106,7 +109,7 @@ function renderHtml(r) {
 <div><span class=k>Total<b>${r.total_ms} ms</b></span><span class=k>Hops<b>${r.redirects.hops.length}</b></span><span class=k>JS navigations<b>${r.redirects.js_navigations}</b></span><span class=k>LCP<b>${r.performance?.lcp_ms ?? '—'} ms</b></span><span class=k>Cookies<b>${r.cookies.after}</b></span><span class=k>Blocked<b>${r.network.blocked.length}</b></span></div>
 <h2>Redirect chain (mitmproxy)</h2>${rows(r.redirects.hops, ['n', 'status', 'kind', 'latency_ms', 'url'])}
 <h2>Cookies</h2>${rows(r.cookies.items, ['name', 'domain', 'party', 'secure', 'httpOnly', 'sameSite', 'session'])}
-<h2>Consent</h2><pre>${esc(JSON.stringify(r.consent, null, 1))}</pre><h2>Storage</h2><pre>${esc(JSON.stringify(r.storage))}</pre>
+<h2>Browser fingerprint (measured, not injected)</h2>${r.browser_profile ? rows([r.browser_profile].map(c => ({ engine: (c.ua_data?.brands||[]).map(b=>b.brand+' '+b.version).join(', ') || 'n/a', ua: c.user_agent, platform: c.platform, viewport: c.viewport && `${c.viewport.width}x${c.viewport.height}@${c.viewport.dpr}`, locale: c.locale, timezone: c.timezone, languages: (c.languages||[]).join(','), webgl: c.webgl?.unmasked_renderer || c.webgl?.renderer || c.webgl?.available, canvas: c.canvas?.hash || c.canvas?.available, audio: c.audio?.available, automation_visible: c.webdriver })), ['engine','platform','viewport','locale','timezone','languages','webgl','canvas','audio','automation_visible']) : '<p>not captured</p>'}<h2>Consent</h2><pre>${esc(JSON.stringify(r.consent, null, 1))}</pre><h2>Storage</h2><pre>${esc(JSON.stringify(r.storage))}</pre>
 <h2>Blocked by policy</h2>${rows(r.network.blocked, ['host', 'reason'])}<h2>Artifacts</h2><p>${r.artifacts.join(' · ')}</p><img src="final.png" style="max-width:100%;border:1px solid #ddd">`;
 }
 
