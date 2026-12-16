@@ -20,7 +20,7 @@ export const options = {
 export default async function () {
   const vp = VIEWPORTS[P.viewport || 'desktop'];
   const ctx = await browser.newContext({ viewport: vp, isMobile: P.viewport === 'mobile',
-    userAgent: `AdTestEngine-k6-browser/1.0 (synthetic; +run ${job.runId})` });
+    userAgent: `AdTestEngine-k6-browser/1.0 (synthetic)` });
   const page = await ctx.newPage();
   try {
     visitAttempt.add(1);
