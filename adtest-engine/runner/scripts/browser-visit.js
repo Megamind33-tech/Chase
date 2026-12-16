@@ -17,19 +17,20 @@ export const options = {
     options: { browser: { type: 'chromium' } } } },
 };
 
-// Stable, unique per simulated visit; identity is explicitly disclosed and is not
-// a browser fingerprint or an attempt to evade bot protections.
+// Internal run bookkeeping only. Never append this ID or collector credentials to target URLs.
 export default async function () {
   const vp = VIEWPORTS[P.viewport || 'desktop'];
   const ctx = await browser.newContext({ viewport: vp, isMobile: P.viewport === 'mobile' });
   const page = await ctx.newPage();
   try {
     visitAttempt.add(1);
-    const visitorId = `synthetic-${job.runId}-${__VU}-${__ITER}`;
-    const q = `adtest_run=${job.runId}&adtest_k=${job.ingest_key}&adtest_collector=${encodeURIComponent(job.collector)}&adtest_visitor=${encodeURIComponent(visitorId)}&adtest_synthetic=1&automation_disclosed=true`;
+    const internalVisitorId = `synthetic-${job.runId}-${__VU}-${__ITER}`;
+    console.log(`AdTest internal synthetic visit ${internalVisitorId}`);
     const pages = P.pages && P.pages.length ? P.pages : [PATH0];
     for (const path of pages) {
-      const res = await page.goto(`${ORIGIN}${path}${path.includes('?') ? '&' : '?'}${q}`, { waitUntil: 'load' });
+      // Preserve the configured target path and its own query string unchanged.
+      const targetUrl = `${ORIGIN}${path}`;
+      const res = await page.goto(targetUrl, { waitUntil: 'load' });
       if (!res || res.status() !== 200) { pageFail.add(1); continue; }
       pageOk.add(1);
       if (path === pages[0]) visitOk.add(1);
