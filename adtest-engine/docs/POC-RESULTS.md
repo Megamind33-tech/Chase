@@ -18,6 +18,9 @@ verified via `/.well-known/adtest-verify.txt`). Not yet deployed to a Cloudflare
 
 | Smartlink Intelligence acceptance | `control-plane/test/smartlink-acceptance.mjs` | **31/31 pass**. See `docs/SMARTLINKS.md` |
 
+| Social-origin journeys across browser-config matrix | `browser-probe/social/run.mjs` | **32/32** (4 profiles × 4 reproducible configs × 2 runs). Compatibility measured per config; see `docs/OPEN-SOURCE-FOUNDATION.md` |
+| Crawlee + Fingerprint Suite proof | `browser-probe/social/proof.mjs` | **7/7**: session mgmt, cookie persistence, fingerprint config inspected (not injected), labelled automation |
+
 Screenshots: `docs/dash-*.png`.
 
 Reproduce:

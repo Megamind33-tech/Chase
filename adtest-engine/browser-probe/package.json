@@ -6,13 +6,16 @@
     "probe": "node probe.mjs probe",
     "worker": "node probe.mjs worker",
     "discover": "node discover.mjs",
-    "test": "node test/probe-e2e.mjs"
+    "test": "node test/probe-e2e.mjs",
+    "social": "node social/run.mjs",
+    "social:proof": "node social/proof.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "Apache-2.0",
   "dependencies": {
     "crawlee": "^4.0.1",
+    "fingerprint-generator": "^3.0.0",
     "playwright": "^1.63.0"
   },
   "private": true,

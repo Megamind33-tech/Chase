@@ -1,0 +1,42 @@
+// Mandatory proof of functionality (section 6). Each item is demonstrated with real execution.
+import { chromium } from 'playwright';
+import { SessionPool, Configuration } from 'crawlee';
+import { BROWSER_MATRIX, CAPABILITY_PROBE, contextOptions, inspectFingerprintConfig } from './capabilities.mjs';
+import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
+
+const here = path.dirname(new URL(import.meta.url).pathname);
+let pass = 0, fail = 0; const ok = (n, c, info) => { c ? pass++ : fail++; console.log(`${c ? 'PASS' : 'FAIL'} ${n}`, c ? '' : JSON.stringify(info ?? '').slice(0, 300)); };
+
+// 1. Crawlee initializes
+const pool = new SessionPool({ maxPoolSize: 5, sessionOptions: { maxUsageCount: 10, maxAgeSecs: 3600 } }, new Configuration({ persistStorage: false }));
+ok('1. Crawlee SessionPool initializes', typeof pool.getSession === 'function');
+
+// 2. Fingerprint Suite dependency works + 3. fingerprint configurations can be inspected (read-only)
+const fp = inspectFingerprintConfig({ browsers: ['chrome'], operatingSystems: ['linux'], devices: ['desktop'] });
+ok('2. Fingerprint Suite (fingerprint-generator) works', fp.available_fields.length > 5 && !!fp.summary.userAgent, fp);
+ok('3. Fingerprint configuration inspected (not injected)', fp.inspection_only === true && /not injected/i.test(fp.note));
+
+// 4. Session + cookie persistence (Crawlee session state + Playwright persistent context)
+const sess = await pool.getSession();
+sess.userData.label = 'adtest-probe'; sess.markGood();
+const store = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-'));
+let ctx = await chromium.launchPersistentContext(store, { headless: true, ...contextOptions('desktop-chromium-en-US') });
+await ctx.addCookies([{ name: 'adtest_probe', value: '1', domain: '127.0.0.1', path: '/', expires: Math.floor(Date.now() / 1000) + 3600 }]);
+await ctx.close();
+ctx = await chromium.launchPersistentContext(store, { headless: true, ...contextOptions('desktop-chromium-en-US') });   // reopen same profile
+const persisted = (await ctx.cookies()).some(c => c.name === 'adtest_probe');
+ok('4. Session + cookie persistence', sess.isUsable() && sess.usageCount >= 1 && persisted, { usable: sess.isUsable(), usageCount: sess.usageCount, persisted });
+
+// 5. Playwright executes a journey + 6. results stored + 7. distinguishable from genuine traffic
+const page = ctx.pages()[0] ?? await ctx.newPage();
+await page.setContent('<!doctype html><title>probe</title><h1>capability probe</h1>');
+const cap = await page.evaluate(CAPABILITY_PROBE);
+await ctx.close();
+ok('5. Playwright executes and measures a configured browser', cap.webgl?.available === true && !!cap.timezone && cap.viewport.width === 1366, cap);
+const outFile = path.join(here, 'out', 'proof-capabilities.json'); fs.mkdirSync(path.dirname(outFile), { recursive: true });
+fs.writeFileSync(outFile, JSON.stringify({ matrix: Object.keys(BROWSER_MATRIX), sample_capabilities: cap, fingerprint_inspection: fp }, null, 2));
+ok('6. Results stored and inspectable', fs.existsSync(outFile) && JSON.parse(fs.readFileSync(outFile)).matrix.length === 4);
+ok('7. Test session distinguishable from genuine traffic (navigator.webdriver = true)', cap.webdriver === true, { webdriver: cap.webdriver });
+
+await pool.teardown();
+console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
