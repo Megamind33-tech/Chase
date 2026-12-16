@@ -6,27 +6,13 @@ on:
     paths:
       - "adtest-engine/deploy/**"
       - ".github/workflows/deploy-adtest-runners.yml"
-  workflow_dispatch:
-    inputs:
-      regions:
-        description: Fly.io regions (space separated)
-        required: true
-        default: "jnb iad lhr fra sin"
-      kinds:
-        description: Runner types to deploy (space separated: k6 probe)
-        required: true
-        default: "k6 probe"
-      k6_mitmproxy:
-        description: Enable mitmproxy diagnostic capture on k6 runners (1=yes, adds overhead)
-        required: true
-        default: "0"
 
 permissions:
   contents: read
 
 jobs:
   deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' || vars.ADTEST_DEPLOY_RUNNERS == 'true' }}
+    if: ${{ vars.ADTEST_DEPLOY_RUNNERS == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
