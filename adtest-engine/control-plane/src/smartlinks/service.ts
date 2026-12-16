@@ -124,12 +124,20 @@ export async function checkLink(env: Env, linkId: string, fetcher?: typeof fetch
 
 // ---------- scheduling ----------
 export async function scheduleDue(env: Env) {
-  // Browser probes are queued in D1 and leased by external Playwright/mitmproxy runners.
-  await env.DB.prepare(`INSERT INTO smartlink_probes (link_id, status, requested_at)
-    SELECT id, 'queued', strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM smartlinks s WHERE enabled=1 AND probe_interval_minutes IS NOT NULL
-      AND (last_probe_at IS NULL OR strftime('%s','now') - strftime('%s', last_probe_at) >= probe_interval_minutes*60 - 30)
-      AND NOT EXISTS (SELECT 1 FROM smartlink_probes p WHERE p.link_id=s.id AND p.status IN ('queued','leased'))`).run();
-  await env.DB.prepare(`UPDATE smartlinks SET last_probe_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id IN (SELECT link_id FROM smartlink_probes WHERE status='queued')`).run();
+  // Fan out one browser probe per currently healthy physical runner region.
+  const probeRegions = (await env.DB.prepare(`SELECT DISTINCT region FROM runners WHERE kind='browser-probe' AND last_seen > ? ORDER BY region`)
+    .bind(new Date(Date.now() - 120000).toISOString()).all<{ region: string }>()).results;
+  if (probeRegions.length) {
+    const requestedAt = now();
+    await env.DB.batch(probeRegions.map(({ region }) => env.DB.prepare(`INSERT INTO smartlink_probes (link_id, status, requested_at, requested_region)
+      SELECT s.id, 'queued', ?, ? FROM smartlinks s WHERE enabled=1 AND probe_interval_minutes IS NOT NULL
+        AND (last_probe_at IS NULL OR strftime('%s','now') - strftime('%s', last_probe_at) >= probe_interval_minutes*60 - 30)
+        AND NOT EXISTS (SELECT 1 FROM smartlink_probes p WHERE p.link_id=s.id AND p.requested_region=? AND p.status IN ('queued','leased'))`)
+      .bind(requestedAt, region, region)));
+    await env.DB.prepare(`UPDATE smartlinks SET last_probe_at=? WHERE id IN
+      (SELECT link_id FROM smartlink_probes WHERE status='queued' AND requested_at=? AND requested_region IS NOT NULL)`)
+      .bind(requestedAt, requestedAt).run();
+  }
   const cap = +(((await env.DB.prepare(`SELECT value FROM settings WHERE key='max_checks_per_tick'`).first<{ value: string }>())?.value) ?? '') || 500;
   const due = (await env.DB.prepare(`SELECT id FROM smartlinks WHERE enabled=1 AND (last_checked_at IS NULL OR
       strftime('%s','now') - strftime('%s', last_checked_at) >= interval_minutes*60 - 30)
