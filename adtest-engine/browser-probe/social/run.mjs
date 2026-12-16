@@ -71,7 +71,7 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
   const result = {
     profile, label: P.label, browser_config: configName, config: BROWSER_MATRIX[configName], run: runIndex, labelled: 'SIMULATED',
     experiment_settings: { fingerprint_injector_enabled: !!experiment.fingerprint_injector_enabled, unique_fingerprint_per_visit: !!experiment.unique_fingerprint_per_visit, settings_source: experiment.settings_source },
-    fingerprint_profile_id: generatedProfile?.id ?? null, fingerprint_profile_applied: !!generatedProfile,
+    fingerprint_profile_id: generatedProfile?.id ?? null, fingerprint_profile: generatedProfile?.summary ?? null, fingerprint_profile_applied: !!generatedProfile,
     isolated_context: !!experiment.unique_fingerprint_per_visit, start: SITE + P.path, selected_link: selected,
     chain, final_url: landed, final_status: finalNav?.status ?? null, landing_title: landingTitle, campaign_params: params,
     navigation_ok: !error && !!landed,
