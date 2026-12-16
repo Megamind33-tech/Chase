@@ -243,6 +243,15 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (!(await isAdmin(req, env))) return json({ error: 'unauthorized' }, 401);
 
   // ----- admin endpoints -----
+  if (p === '/api/admin/requeue' && M === 'POST') {
+    const stuck = await env.DB.prepare(`SELECT id FROM runs WHERE status='queued' ORDER BY created_at ASC LIMIT 100`).all<{id:string}>();
+    let n = 0;
+    for (const row of stuck.results) {
+      await coord(env).fetch('https://do/enqueue', { method: 'POST', body: JSON.stringify({ runId: row.id }) });
+      n++;
+    }
+    return json({ requeued: n });
+  }
   if (p.startsWith('/api/smartlinks') || p.startsWith('/api/alerts/')) { const r = (await probeAdminApi(req, env, p)) ?? (await smartlinkApi(req, env, p)); if (r) return r; }
   if (p === '/api/autonomous/runs' && M === 'POST') {
     const input = await req.json<any>();
