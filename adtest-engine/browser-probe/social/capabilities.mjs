@@ -5,12 +5,11 @@
 // "fingerprint-aware testing": we set a known configuration and record the engine/OS/APIs it
 // presents, so landing-page compatibility can be compared across configurations and reproduced.
 //
-// What this deliberately does NOT do: it does not run fingerprint-injector. That library overrides
-// navigator.webdriver, WebGL getParameter, canvas and plugins to make automation look like a real
-// human ("fly under the radar", per its README). On a platform that drives traffic to smartlinks
-// and ad networks, that is the anti-detection evasion the brief's own prohibitions forbid. We keep
-// navigator.webdriver = true and the AdTest label on, so every session stays distinguishable from
-// genuine traffic. fingerprint-generator is used only in inspect() below, read-only, never injected.
+// Generated profiles are applied only through documented Playwright context options: user agent,
+// locale, and (desktop Chromium only) viewport/DPR. Mobile device descriptors retain their native
+// viewport, scale, touch and isMobile settings. We do not use fingerprint-injector or rewrite
+// navigator.webdriver, WebGL, canvas, plugins, hardware signals, or other JavaScript surfaces.
+// Every session remains labelled automation and navigator.webdriver stays true.
 import { devices } from 'playwright';
 import { FingerprintGenerator } from 'fingerprint-generator';
 
