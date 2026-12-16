@@ -74,6 +74,24 @@ const V = {
         <p class="muted">The per-tick cap throttles outbound monitoring load; oldest-checked links are serviced first. History older than the retention window is pruned nightly. Checks always identify themselves and obey robots.txt.</p></div>
       <div class="card"><h3>Scale & concurrency</h3>${form('settings', [['daily_visit_global_cap', 'Global daily visit cap (all campaigns)', 'number', s.daily_visit_global_cap], ['ramp_up_hours', 'Ramp-up period (hours from midnight UTC)', 'number', s.ramp_up_hours], ['max_concurrent_runs', 'Max simultaneous runs', 'number', s.max_concurrent_runs], ['worker_concurrency', 'Worker concurrency (VUs per runner)', 'number', s.worker_concurrency]], 'Save scale settings')}
         <p class="muted"><b>Ramp-up</b> gradually increases the allowed daily volume over the first N hours of the day (UTC). At hour 0 the cap is 0; at hour N the full daily cap is available. This prevents sudden traffic spikes.<br><b>Worker concurrency</b> is passed to runners on lease — it controls how many virtual users each runner instance executes in parallel.<br><b>Global cap</b> blocks all new runs once the day's total visits across all campaigns reach the limit, regardless of per-campaign caps.</p></div>
+      <div class="card"><h3>Browser identity case study</h3>
+        <form class="f" id="settings">
+          <label>Fingerprint Injector
+            <select name="fingerprint_injector_enabled">
+              <option value="0" ${s.fingerprint_injector_enabled === '0' ? 'selected' : ''}>OFF — standard browser profile</option>
+              <option value="1" ${s.fingerprint_injector_enabled === '1' ? 'selected' : ''}>ON — apply generated compatibility profile</option>
+            </select>
+          </label>
+          <label>Unique fingerprint per visit
+            <select name="unique_fingerprint_per_visit">
+              <option value="0" ${s.unique_fingerprint_per_visit === '0' ? 'selected' : ''}>OFF — reuse the configured profile</option>
+              <option value="1" ${s.unique_fingerprint_per_visit === '1' ? 'selected' : ''}>ON — generate a fresh profile and isolated context</option>
+            </select>
+          </label>
+          <button>Save browser experiment settings</button>
+        </form>
+        <p class="muted">Applies only to the labelled local AdTest fixture runner. Playwright's supported context settings are used; automation remains visible (navigator.webdriver stays true). This does not disguise traffic or create genuine ad impressions.</p>
+      </div>
     </div>`; },
 };
 
