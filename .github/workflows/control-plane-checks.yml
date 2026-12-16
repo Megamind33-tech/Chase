@@ -39,7 +39,7 @@ jobs:
           {
             echo "ADMIN_PASSWORD=dev-password"
             echo "SESSION_SECRET=ci-session-secret-not-for-production"
-            echo "RUNNER_TOKEN=ci-runner-token-not-for-production"
+            echo "RUNNER_TOKEN=dev-runner-token"
             echo "CREDENTIALS_KEY=$(openssl rand -base64 32)"
           } > .dev.vars
       - name: Apply D1 migrations to local test database
