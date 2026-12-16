@@ -8,7 +8,6 @@ upstream/k6      pinned upstream k6 (submodule, release tag) — never modified
 control-plane/   Cloudflare Worker: API, auth, dashboard, D1, R2, Queue, Durable Object, Cron
 runner/          k6 runner (Node orchestrator + k6 scenario scripts + Dockerfile + optional mitmproxy capture)
 browser-probe/   Playwright + Crawlee + generated compatibility profiles + mitmproxy HAR/trace runner
-control-plane/   Cloudflare Worker: API, auth, dashboard, D1, R2, Queue, Durable Object, Cron
 lab-site/        controlled test site with placeholder ad slots and a synthetic LAB ad tag
 scripts/         end-to-end proofs (1k-visit load test, browser test, budget auto-stop)
 docs/            ARCHITECTURE.md (licence, fork strategy, design), POC-RESULTS.md
