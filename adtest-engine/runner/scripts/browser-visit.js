@@ -37,9 +37,25 @@ export default async function () {
       await page.waitForTimeout(800);
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
       await page.waitForTimeout((P.session_s ?? 1.5) * 1000);
-      const counts = await page.evaluate(() => ({
-        slots: document.querySelectorAll('[data-ad-slot]').length,
-        rendered: document.querySelectorAll('[data-ad-slot][data-rendered]').length }));
+      const counts = await page.evaluate(() => {
+        // Real ad network markup patterns
+        const containers = document.querySelectorAll([
+          'ins.adsbygoogle',                      // Google AdSense
+          'iframe[src*="googlesyndication.com"]', // AdSense iframe
+          'iframe[src*="doubleclick.net"]',       // Google Ad Manager
+          'iframe[src*="googleadservices.com"]',  // Google ads
+          'div[id^="google_ads_iframe"]',         // GPT rendered slot
+          'div[id^="div-gpt-ad"]',               // GPT container
+          '[data-ad-slot]',                       // project fixtures
+        ].join(','));
+        const rendered = Array.from(containers).filter(el => {
+          if (el.tagName === 'INS') return el.getAttribute('data-adsbygoogle-status') === 'done' && el.offsetHeight > 0;
+          if (el.tagName === 'IFRAME') return el.offsetWidth > 0 && el.offsetHeight > 0;
+          if (el.tagName === 'DIV') return el.offsetHeight > 0 && el.children.length > 0;
+          return el.hasAttribute('data-rendered'); // fixture fallback
+        });
+        return { slots: containers.length, rendered: rendered.length };
+      });
       adContainers.add(counts.slots); adRendered.add(counts.rendered);
       check(counts, { 'all ad slots rendered': c => c.slots > 0 && c.slots === c.rendered });
     }
