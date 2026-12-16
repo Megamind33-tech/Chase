@@ -88,7 +88,7 @@ export RUNNER_TOKEN=<the RUNNER_TOKEN secret>
 REGIONS="jnb iad lhr fra sin" KINDS="k6 probe" K6_MITM=0 ./deploy/deploy-runners.sh
 ```
 
-The Fly templates are `deploy/fly-k6-runner.toml` and `deploy/fly-browser-probe.toml`.
+The Fly templates are `deploy/fly-k6-runner.toml` and `deploy/fly-browser-probe.toml`. The deployment script creates one 1 GB encrypted volume per browser-probe region; Fly bills provisioned volume capacity separately from compute.
 Every runner registers and heartbeats every 60 seconds. The dashboard's **Operations → Infrastructure**
 view reports actual registered regions, online/offline state and completed jobs. A region is only
 reported when a runner is physically deployed there; it is never simulated.
