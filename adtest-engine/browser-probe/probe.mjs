@@ -161,7 +161,7 @@ async function worker() {
       } catch (error) {
         evidence = { run_id: runId, mode: 'autonomous_authorised', status: 'failed', synthetic_activity: true, automation_disclosed: true, error: String(error.message ?? error) };
       }
-      const names = fs.existsSync(outDir) ? fs.readdirSync(outDir).filter(n => n === 'evidence.json' || n === 'final.png' || /^step-\\d+\\.png$/.test(n)) : [];
+      const names = fs.existsSync(outDir) ? fs.readdirSync(outDir).filter(n => n === 'evidence.json' || n === 'final.png' || /^step-\d+\.png$/.test(n)) : [];
       for (const name of names) await upload(runId, name, path.join(outDir, name)).catch(error => console.error('artifact upload failed', name, error.message));
       const finalEvidence = fs.existsSync(path.join(outDir, 'evidence.json')) ? JSON.parse(fs.readFileSync(path.join(outDir, 'evidence.json'), 'utf8')) : evidence;
       await call('/api/runner/autonomous-complete', { runId, runnerId, status: finalEvidence.status ?? evidence.status ?? 'failed',
