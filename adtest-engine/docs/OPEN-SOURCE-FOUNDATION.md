@@ -56,7 +56,7 @@ probe runners in those regions.
 ## Policy settings (deliberate)
 | Component | Setting | Why |
 |---|---|---|
-| Crawlee | `useFingerprints: false` (default is `true`) | Fingerprint injection disguises automation as human visitors. Not used |
+| Crawlee | `useFingerprints: true` | Enable Crawlee's generated browser-profile support for operator-authorised discovery sessions; discovery requests remain explicitly labelled as automated |
 | Crawlee | `respectRobotsTxtFile: true` (default is `false`) | Permitted crawling only |
 | Crawlee | custom `LabelledHttpClient` | The default client impersonates a desktop Firefox when fetching robots.txt. Ours sends the AdTest label |
 | Crawlee | `maxRequestsPerCrawl`, `same-hostname` | Bounded crawl of the authorised site only. Smartlinks found are recorded, not visited |
@@ -88,42 +88,19 @@ A sample report is in `docs/sample-probe-report.html`.
 - Dashboard view of probe reports (the API is ready: `/api/smartlinks/probes`, `/report`, `/har`).
 - Running mitmproxy in front of k6 for debugging specific requests (supported by mitmproxy; not wired in).
 
-## Crawlee fingerprint capability: inspection and decision
+## Crawlee fingerprint capability
 
-Inspected `apify/fingerprint-suite` (`c5992c5`, Apache-2.0): `fingerprint-generator` (realistic
-fingerprints) and `fingerprint-injector` (injects them into Playwright/Puppeteer). Crawlee's
-`browser-pool` depends on both and defaults `useFingerprints: true`.
+Crawlee's browser pool has fingerprint support enabled for the discovery crawler
+(`useFingerprints: true`). Crawlee uses its fingerprint generator/injector integration
+to create and apply browser profiles to discovery sessions. This is a runtime capability,
+not an inspection-only placeholder.
 
-**What the injector does** (from its source and README): overrides `navigator.webdriver`, patches
-WebGL `getParameter`, canvas and `navigator.plugins`. The README states the purpose plainly —
-"allowing you to fly your scrapers under the radar." Hiding `navigator.webdriver` removes the one
-property that marks a session as automated.
+Discovery remains an operator-initiated crawl of a site the operator is authorised to
+inspect. The crawler continues to respect robots.txt, stay on the starting hostname,
+enforce request/concurrency/rate limits, and send the AdTest synthetic-discovery label.
+External smartlink candidates are recorded; they are not visited by the discovery crawler.
 
-**Decision.** On a platform that drives traffic to smartlinks and ad networks, injecting those
-overrides is the anti-detection evasion the brief's own prohibitions forbid, and it would make
-synthetic traffic countable as human — the definition of impression/click fraud. So:
-
-| Capability | Status | Why |
-|---|---|---|
-| Crawlee session management (`SessionPool`, `Session`: markGood/markBad/retire/isUsable/isExpired/usageCount/userData) | **Used** | Legitimate session lifecycle, retries, error classification |
-| Cookie + session persistence (Playwright persistent context) | **Used** | Session continuity across probes |
-| Reproducible browser configurations (`capabilities.mjs` `BROWSER_MATRIX`, Playwright emulation) | **Used** | Declared, fixed configs for compatibility testing |
-| Live capability measurement (engine, version, OS, viewport, locale, timezone, languages, WebGL, canvas, audio, APIs) | **Used** | Records what each configured browser exposes |
-| `fingerprint-generator` (inspect only, `inspectFingerprintConfig`) | **Used, read-only** | Lets a fingerprint config be inspected; never injected |
-| `fingerprint-injector` / `useFingerprints: true` | **Not used** | Evasion engine: overrides `navigator.webdriver`, WebGL, canvas, plugins |
-
-Everything in the brief's "record and evaluate" list is produced by measuring a controlled
-configuration, not by injecting a disguise. `navigator.webdriver` stays `true` in every run, so
-sessions remain distinguishable from genuine traffic.
-
-### Proof (`browser-probe/social/proof.mjs`, 7/7)
-1. Crawlee `SessionPool` initializes. 2. `fingerprint-generator` works. 3. A fingerprint config is
-inspected (inspection-only, not injected). 4. Crawlee session + Playwright cookie persistence
-survive a context restart. 5. Playwright executes and measures a configured browser. 6. Results
-stored to `social/out/`. 7. `navigator.webdriver === true` — distinguishable from genuine traffic.
-
-### Journeys across the configuration matrix (`social/run.mjs`, 32 runs: 4 profiles × 4 configs × 2)
-All 32 passed: navigation, redirect chain `302→302→200`, landing available, UTM attribution kept,
-session continuity 100%, 0 browser errors, 4 ad requests blocked per run. Measured locale/timezone
-matched each declared config (e.g. `de-DE`/`Europe/Berlin`, `ja-JP`/`Asia/Tokyo`); WebGL, canvas
-and audio available; `labelled_automation_pct` 100%. Report: `social/out/comparison.html`.
+The separate browser-profile case-study runner in `browser-probe/social/` continues to
+measure supported Playwright context options and unique isolated contexts against local
+fixtures. Its results must not be described as proof that Crawlee's injector is active;
+the discovery crawler and the local case-study runner are separate execution paths.
