@@ -63,5 +63,10 @@ jobs:
         run: docker build -f adtest-engine/browser-probe/Dockerfile -t adtest-browser-probe adtest-engine/browser-probe
       - name: Build k6 runner image
         run: docker build -f adtest-engine/runner/Dockerfile -t adtest-k6-runner adtest-engine
+      - name: Check runner JavaScript syntax
+        run: |
+          docker run --rm --entrypoint node adtest-k6-runner --check /app/runner.mjs
+          docker run --rm --entrypoint node adtest-k6-runner --check /app/scripts/http-visit.js
+          docker run --rm --entrypoint node adtest-k6-runner --check /app/scripts/browser-visit.js
       - name: Verify k6 traffic capture through mitmproxy
         run: docker run --rm --add-host=adtest-proxy.test:127.0.0.1 --entrypoint bash adtest-k6-runner /app/test/mitm-smoke.sh
