@@ -34,6 +34,18 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run db:migrate:local
+      - name: Run Smartlink and regional-probe acceptance suite
+        run: |
+          cp .dev.vars.example .dev.vars
+          sed -i 's|CREDENTIALS_KEY=.*|CREDENTIALS_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=|' .dev.vars
+          npm run dev > /tmp/adtest-worker.log 2>&1 &
+          worker_pid=$!
+          trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8787/ >/dev/null; then break; fi
+            sleep 1
+          done
+          CP=http://127.0.0.1:8787 ADMIN_PASSWORD=dev-password RUNNER_TOKEN=dev-runner-token node test/smartlink-acceptance.mjs
 
   browser-profiles:
     runs-on: ubuntu-latest
