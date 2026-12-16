@@ -18,19 +18,14 @@ async function cp(p, body) {
   if (!r.ok) throw new Error(`${p} ${r.status} ${await r.text()}`); return r.json();
 }
 
-async function verifyTarget(job) {
-  const u = new URL(job.target_url);
-  if (u.protocol !== 'https:' && !ALLOW_HTTP) throw new Error('non-https target refused');
-  if (!job.verify_token) throw new Error('target not authorised');
-  const r = await fetch(`${u.origin}/.well-known/adtest-verify.txt`, { redirect: 'manual' });
-  if (!r.ok || (await r.text()).trim() !== job.verify_token) throw new Error(`ownership verification failed for ${u.host}`);
-}
 
 async function k6api(port, p, init) { try { const r = await fetch(`http://127.0.0.1:${port}${p}`, init); return r.ok ? r.json() : null; } catch { return null; } }
 const metric = (m, k = 'count') => m?.data?.attributes?.sample?.[k] ?? 0;
 
 async function runJob(job) {
-  await verifyTarget(job);
+  const target = new URL(job.target_url);
+  if (target.protocol !== 'https:' && !ALLOW_HTTP) throw new Error('non-https target refused');
+  if (target.username || target.password) throw new Error('target URL credentials are not allowed');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'adtest-')); const summary = path.join(dir, 'summary.json');
   const port = 6565 + Math.floor(Math.random() * 1000);
   const script = path.join(here, 'scripts', job.mode === 'browser' ? 'browser-visit.js' : 'http-visit.js');

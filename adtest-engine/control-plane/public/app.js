@@ -19,7 +19,7 @@ const V = {
   async 'Test campaigns'() { const c = await api('/campaigns');
     const runs = await api('/runs');
     const activeRuns = runs.filter(r => ['queued','leased','running'].includes(r.status)).length;
-    return `<div class="card"><h3>New campaign</h3>${form('newCamp', [['name', 'Name'], ['target_url', 'Target URL (authorised host)'], ['mode', 'Mode', 'select', 'http', ['http', 'browser']], ['vus', 'Virtual users', 'number', 20], ['visits_target', 'Visits per run', 'number', 1000], ['duration_s', 'Max duration (s)', 'number', 300], ['daily_visit_cap', 'Daily visit cap', 'number', 10000], ['interval_minutes', 'Schedule every N min (blank=manual)', 'number', ''], ['viewport', 'Viewport', 'select', 'desktop', ['desktop', 'mobile']], ['pages', 'Pages (comma separated)', 'text', '/,/article'], ['think_time_s', 'Think time (s)', 'number', 1], ['latency_ms', 'Injected latency ms (lab only)', 'number', 0], ['error_injection_rate', 'Error injection 0–1 (lab only)', 'number', 0]], 'Create')}</div><br>
+    return `<div class="card"><h3>New campaign</h3>${form('newCamp', [['name', 'Name'], ['target_url', 'Public test URL (no ownership verification)'], ['mode', 'Mode', 'select', 'http', ['http', 'browser']], ['vus', 'Virtual users', 'number', 1], ['visits_target', 'Visits per run', 'number', 10], ['duration_s', 'Max duration (s)', 'number', 30], ['daily_visit_cap', 'Daily visit cap', 'number', 100], ['interval_minutes', 'Schedule every N min (blank=manual)', 'number', ''], ['viewport', 'Viewport', 'select', 'desktop', ['desktop', 'mobile']], ['pages', 'Pages (comma separated)', 'text', '/,/article'], ['think_time_s', 'Think time (s)', 'number', 1], ['latency_ms', 'Injected latency ms (lab only)', 'number', 0], ['error_injection_rate', 'Error injection 0–1 (lab only)', 'number', 0]], 'Create')}</div><br>
       <div class="card" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><h3 style="margin:0 12px 0 0">Fleet control</h3>
         <button class="sm" data-campbulk="start-all">▶ Start all campaigns</button>
         <button class="sm ghost" data-campbulk="stop-all">⏹ Stop all runs</button>
@@ -36,16 +36,15 @@ const V = {
       <p>${x.canFetch ? `<button class="sm" data-sync="${x.id}">Sync last 7 days</button>` : ''} <button class="sm ghost" data-csv="${x.id}">Import CSV</button></p>
       ${hist[i].length ? `<details><summary class="muted">Sync history (${hist[i].length})</summary>${table(hist[i].slice(0, 10), [['When', 0, h => h.started_at.slice(0, 16).replace('T', ' ')], ['Kind', 'kind'], ['Result', 0, h => h.ok ? `<span class="s-succeeded">${h.rows} rows</span>` : `<span class="s-failed" title="${esc(h.error)}">failed</span>`], ['Range', 0, h => h.range_start ? `${h.range_start} → ${h.range_end}` : '']])}</details>` : ''}</div>`).join('')}</div>`; },
   async 'Traffic simulator'() { const s = await api('/settings');
-    return `<div class="note">Traffic runs only against hosts that serve the verification token at <code>/.well-known/adtest-verify.txt</code>.</div>
-      <div class="card"><h3>Authorised targets</h3>${form('newTarget', [['host', 'Host (e.g. example.com)'], ['note', 'Note']], 'Add host')}<br>${table(await api('/targets'), [['Host', 'host'], ['Token', 'verify_token'], ['Verified', 'verified_at'], ['', 0, x => `<button class="sm" data-verify="${esc(x.host)}">Verify</button>`]])}</div><br>
-      <div class="card"><h3>Global limits</h3><p class="muted">Max VUs ${s.max_vus} · max visits/run ${n(s.max_visits_per_run)} (edit in Settings). Geographic regions = where runners are deployed.</p></div>`; },
+    return `<div class="note">No DNS, file, or ownership verification is required for public-site smoke tests. Create a campaign with a public HTTP(S) URL and run it immediately. Smoke-test limits are capped to 5 virtual users, 100 visits and 60 seconds. Private, local and reserved network targets are blocked.</div>
+      <div class="card"><h3>Test execution limits</h3><p class="muted">Configured global limits: ${s.max_vus} VUs · ${n(s.max_visits_per_run)} visits/run. Public unverified smoke tests are additionally capped to 5 VUs, 100 visits and 60 seconds. Geographic regions show where runners are deployed.</p></div>`; },
   async 'Autonomous agents'() {
     const runs = await api('/autonomous/runs');
     const recent = runs.map(x => ({...x, status: x.status.replace(/_/g, ' ')}));
-    return `<div class="note">Autonomous customer-journey testing runs only against Chase targets that have completed ownership verification. Every run needs a written authorisation reference, expiry, exact allowed origins and bounded limits. CAPTCHA pauses the run for human verification; it is never bypassed. Activity is labelled synthetic.</div>
+    return `<div class="note">Autonomous customer-journey testing no longer requires DNS, file, or ownership verification. You declare that you have permission when queuing a run; enter exact allowed origins and an expiry. Runs remain bounded and synthetic. CAPTCHA pauses for human verification; it is never bypassed.</div>
       <div class="card"><h3>Queue an autonomous journey</h3>
         <form class="f" id="autonomousRun">
-          <label>Written authorisation reference<input name="authorization_ref" required placeholder="Signed scope / client ticket ID"></label>
+          <label>Permission note (optional)<input name="authorization_ref" placeholder="Optional internal note"></label>
           <label>Authorisation expiry<input name="expires_at" type="datetime-local" required></label>
           <label>Allowed origins (JSON array)<textarea name="allowed_origins" rows="2" required>["https://staging.example.com"]</textarea></label>
           <label>Run limits (JSON object)<textarea name="limits" rows="2" required>{"max_steps":20,"max_runtime_seconds":300,"max_accounts":1}</textarea></label>
@@ -213,7 +212,6 @@ document.addEventListener('submit', async e => { const f = e.target, d = fd(f); 
       const r = await api('/autonomous/runs', { method: 'POST', body: { scope: { authorised: true, authorization_ref: d.authorization_ref, expires_at: expires, allowed_origins: origins, limits }, journey } });
       alert(`Autonomous run queued: ${r.id}`);
     }
-    if (f.id === 'newTarget') { const r = await api('/targets', { method: 'POST', body: d }); alert(r.instructions + '\n\n' + r.verify_token); }
     if (f.id === 'newLink') { const r = await api('/smartlinks', { method: 'POST', body: { ...d, labels: d.labels.split(',').map(x => x.trim()).filter(Boolean), network: d.network || null } }); if (r.id) await api(`/smartlinks/${r.id}/check`, { method: 'POST' }); }
     if (f.id === 'ask') { await showAnswer(d.q); return; }
     if (f.dataset.cfg) { const { enabled, ...config } = d; const r = await api(`/integrations/${f.dataset.cfg}`, { method: 'PUT', body: { enabled: enabled === '1', config } }); alert(r.configured ? 'Saved (configured)' : 'Saved — some required fields are still missing'); }
@@ -233,7 +231,6 @@ document.addEventListener('click', async e => {
     if (t.stop) await api(`/runs/${t.stop}/stop`, { method: 'POST' });
     if (t.autonomousStop) await api(`/autonomous/runs/${t.autonomousStop}/stop`, { method: 'POST' });
     if (t.autonomousRefresh) render();
-    if (t.verify) alert((await api(`/targets/${encodeURIComponent(t.verify)}/verify`, { method: 'POST' })).verified ? 'Verified' : 'Verification failed');
     if (t.sync) alert(JSON.stringify(await api(`/integrations/${t.sync}/sync`, { method: 'POST' })));
     if (t.csv) { const csv = prompt('Paste CSV: date,impressions,clicks,revenue_usd'); if (csv) alert(JSON.stringify(await api(`/integrations/${t.csv}/import-csv`, { method: 'POST', body: csv }))); }
     if (t.ask) { await showAnswer(t.ask); return; }
@@ -242,5 +239,5 @@ document.addEventListener('click', async e => {
     if (t.slhops) sessionStorage.slcheck = t.slhops;
     if (t.slaccept) await api(`/smartlinks/${t.slaccept}/accept-destination`, { method: 'POST' });
     if (t.resolve) await api(`/alerts/${t.resolve}/resolve`, { method: 'POST' });
-    if (t.run || t.stop || t.autonomousStop || t.autonomousRefresh || t.verify || t.sync || t.csv || t.slcheck || t.sltoggle || t.slhops || t.slaccept || t.resolve) render(); } catch (err) { alert(err.message); } });
+    if (t.run || t.stop || t.autonomousStop || t.autonomousRefresh || t.sync || t.csv || t.slcheck || t.sltoggle || t.slhops || t.slaccept || t.resolve) render(); } catch (err) { alert(err.message); } });
 api('/overview').then(() => { show(true); render(); }).catch(() => show(false));
