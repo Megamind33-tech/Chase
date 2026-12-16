@@ -64,4 +64,4 @@ jobs:
       - name: Build k6 runner image
         run: docker build -f adtest-engine/runner/Dockerfile -t adtest-k6-runner adtest-engine
       - name: Verify k6 traffic capture through mitmproxy
-        run: docker run --rm --entrypoint bash adtest-k6-runner /app/test/mitm-smoke.sh
+        run: docker run --rm --add-host=adtest-proxy.test:127.0.0.1 --entrypoint bash adtest-k6-runner /app/test/mitm-smoke.sh
