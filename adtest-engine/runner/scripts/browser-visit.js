@@ -53,7 +53,7 @@ async function humanMouse(page, vp) {
 
 export const options = {
   scenarios: { visits: { executor: 'shared-iterations', vus: job.vus, iterations: job.visits_target, maxDuration: `${job.duration_s}s`,
-    options: { browser: { type: 'chromium', args: ['--no-sandbox', '--disable-blink-features=AutomationControlled'] } } } },
+    options: { browser: { type: 'chromium' } } } },
 };
 
 export default async function () {

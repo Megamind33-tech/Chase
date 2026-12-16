@@ -13,7 +13,7 @@ services:
     env_file: ../contabo/.env              # reuses CONTROL_PLANE_URL / RUNNER_TOKEN / RUNNER_REGION
     environment:
       RUNNER_REGION: ${RUNNER_REGION:?set RUNNER_REGION in deploy/contabo/.env}
-      K6_BROWSER_ARGS: --no-sandbox --disable-blink-features=AutomationControlled
+      K6_BROWSER_ARGS: no-sandbox,disable-dev-shm-usage,disable-blink-features=AutomationControlled
     shm_size: "1gb"
     mem_limit: 3g
     cpus: 2
