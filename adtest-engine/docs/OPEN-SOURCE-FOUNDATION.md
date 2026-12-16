@@ -6,7 +6,7 @@ Inspected on 2026-12-16 (shallow clones of the default branches):
 |---|---|---|---|---|
 | [grafana/k6](https://github.com/grafana/k6) | v2.4.0 (pinned submodule) | AGPL-3.0 | Load engine, `k6/http`, `k6/html`, `k6/browser`, REST API (live metrics, stop) | Low. CLI and JSON contract. Distribute source with binaries |
 | [microsoft/playwright](https://github.com/microsoft/playwright) | `bc16487`, npm `playwright@1.63.0` | Apache-2.0 | `launchPersistentContext` (cookies and storage persist per link), proxy routing, `request.redirectedFrom()`, `framenavigated`, tracing (`trace.zip`), screenshots | Low. npm dependency |
-| [mitmproxy/mitmproxy](https://github.com/mitmproxy/mitmproxy) | `b2d225a`, PyPI `mitmproxy==12.3.2` | MIT | `mitmdump`, the built-in **`savehar`** addon (HAR export), upstream TLS validation, addon API (`request`/`response`/`error` hooks) | Low. Python sidecar process per probe |
+| [mitmproxy/mitmproxy](https://github.com/mitmproxy/mitmproxy) | `b2d225a`, PyPI `mitmproxy==12.3.2` | MIT | Browser-probe HAR/flow capture and opt-in k6 HTTP/browser diagnostic proxy | Low. Python sidecar process per probe or k6 diagnostic run |
 | [apify/crawlee](https://github.com/apify/crawlee) | `54fcf79`, npm `crawlee@4.0.1` | Apache-2.0 | `PlaywrightCrawler`, `enqueueLinks({strategy:'same-hostname'})`, robots.txt support (`respectRobotsTxtFile`), request queue and limits | Moderate. Its defaults need changing (see below) |
 
 **Recommendation: use all four as upstream dependencies, with no forks.** Every requirement is met
@@ -49,18 +49,19 @@ Two paths check a smartlink:
   navigation, cookies, storage, consent, page-load metrics, a HAR file and a Playwright trace.
 
 Both write to the same `smartlink_checks` and `smartlink_hops` tables, so history, anomaly
-detection and the analyst treat them the same way. A check's `location` is `cf-<colo>` or
+detection and the analyst treat them the same way. k6 can optionally run through mitmproxy for request-level
+diagnostics; this captures a separate HAR artifact in R2 and is disabled for normal benchmark runs to avoid proxy overhead. A check's `location` is `cf-<colo>` or
 `runner:<RUNNER_REGION>`, both real places where the check ran. To compare geographies, deploy
 probe runners in those regions.
 
 ## Policy settings (deliberate)
 | Component | Setting | Why |
 |---|---|---|
-| Crawlee | `useFingerprints: false` (default is `true`) | Fingerprint injection disguises automation as human visitors. Not used |
+| Crawlee | `useFingerprints: false` (default is `true`) | Crawlee's fingerprint injector is not used; discovery stays explicitly labelled |
 | Crawlee | `respectRobotsTxtFile: true` (default is `false`) | Permitted crawling only |
 | Crawlee | custom `LabelledHttpClient` | The default client impersonates a desktop Firefox when fetching robots.txt. Ours sends the AdTest label |
 | Crawlee | `maxRequestsPerCrawl`, `same-hostname` | Bounded crawl of the authorised site only. Smartlinks found are recorded, not visited |
-| Playwright | UA = real Chromium UA + `AdTestEngine-BrowserProbe/1.0`, `X-AdTest-Synthetic` header | Automation stays identifiable |
+| Playwright | Generated compatibility profile applied via documented context options; UA carries `AdTestEngine-BrowserProbe/1.0`, plus `X-AdTest-Synthetic` | Browser/locale/viewport combinations can be tested while automation remains visible |
 | Playwright | no clicks, typing or consent acceptance | Consent and cookies are analysed passively. Nothing monetizable is triggered |
 | mitmproxy | `mitm_adtest.py` answers ad/beacon hosts and third-party sub-resources/iframes with a local 204 | Ad tags on landing pages never load, so no ad impressions or clicks are generated |
 | mitmproxy | upstream TLS validated by mitmproxy; Chromium trusts the local proxy (`ignoreHTTPSErrors`) | TLS validity is still recorded (`network.upstream_tls_ok`) |
@@ -82,11 +83,12 @@ Run against the local Cloudflare stack (`wrangler dev`) and a controlled fixture
 The earlier suites still pass: smartlink acceptance 31/31, Ad Manager contract 9/9.
 A sample report is in `docs/sample-probe-report.html`.
 
-## Not yet done
-- Runner image for the probe (Node + Python + Chromium). The k6 runner Dockerfile shows the pattern.
-- Probe runners in more than one real region (no simulated geography).
-- Dashboard view of probe reports (the API is ready: `/api/smartlinks/probes`, `/report`, `/har`).
-- Running mitmproxy in front of k6 for debugging specific requests (supported by mitmproxy; not wired in).
+## Deployment and operational verification
+- Browser-probe and k6 Docker images are built from their checked-in Dockerfiles.
+- Fly.io templates and `deploy/deploy-runners.sh` create one runner app per region and runner type; browser-probe apps mount persistent profile volumes.
+- The dashboard exposes browser probe reports and HAR downloads under **Smartlink Intelligence → Browser Probe Reports**.
+- k6 mitmproxy capture is available with `ADTEST_K6_MITM=1`; it is opt-in because it changes measured latency and throughput.
+- Real geographic coverage still requires running the GitHub Actions deployment workflow with configured Fly and Cloudflare secrets, then confirming runner heartbeats in Infrastructure.
 
 ## Crawlee fingerprint capability: inspection and decision
 
@@ -109,18 +111,13 @@ synthetic traffic countable as human — the definition of impression/click frau
 | Cookie + session persistence (Playwright persistent context) | **Used** | Session continuity across probes |
 | Reproducible browser configurations (`capabilities.mjs` `BROWSER_MATRIX`, Playwright emulation) | **Used** | Declared, fixed configs for compatibility testing |
 | Live capability measurement (engine, version, OS, viewport, locale, timezone, languages, WebGL, canvas, audio, APIs) | **Used** | Records what each configured browser exposes |
-| `fingerprint-generator` (inspect only, `inspectFingerprintConfig`) | **Used, read-only** | Lets a fingerprint config be inspected; never injected |
+| `fingerprint-generator` (`generateFingerprintProfile`) | **Used in live probes** | Generates browser compatibility profiles; only documented Playwright options (UA, locale, desktop viewport/DPR) are applied. The AdTest label remains in the UA and `navigator.webdriver` remains true |
 | `fingerprint-injector` / `useFingerprints: true` | **Not used** | Evasion engine: overrides `navigator.webdriver`, WebGL, canvas, plugins |
 
-Everything in the brief's "record and evaluate" list is produced by measuring a controlled
-configuration, not by injecting a disguise. `navigator.webdriver` stays `true` in every run, so
-sessions remain distinguishable from genuine traffic.
+Generated profiles vary declared compatibility inputs for reproducible testing; they do not patch JavaScript surfaces or conceal automation. `navigator.webdriver` stays `true` in every run, and the AdTest label remains present, so sessions remain distinguishable from genuine traffic.
 
 ### Proof (`browser-probe/social/proof.mjs`, 7/7)
-1. Crawlee `SessionPool` initializes. 2. `fingerprint-generator` works. 3. A fingerprint config is
-inspected (inspection-only, not injected). 4. Crawlee session + Playwright cookie persistence
-survive a context restart. 5. Playwright executes and measures a configured browser. 6. Results
-stored to `social/out/`. 7. `navigator.webdriver === true` — distinguishable from genuine traffic.
+1. Crawlee `SessionPool` initializes. 2. `fingerprint-generator` creates compatibility profiles. 3. Generated profiles are applied only through Playwright's supported context options and independently measured. 4. Crawlee session + Playwright cookie persistence survive a context restart. 5. Playwright executes and measures configured browser profiles. 6. Results are stored to `social/out/`. 7. `navigator.webdriver === true` — distinguishable from genuine traffic.
 
 ### Journeys across the configuration matrix (`social/run.mjs`, 32 runs: 4 profiles × 4 configs × 2)
 All 32 passed: navigation, redirect chain `302→302→200`, landing available, UTM attribution kept,
