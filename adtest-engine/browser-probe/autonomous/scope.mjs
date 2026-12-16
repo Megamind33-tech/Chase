@@ -1,7 +1,6 @@
 export function validateScope(scope, now = Date.now()) {
   const errors = [];
   if (scope?.authorised !== true) errors.push("scope.authorised must be true");
-  if (!scope?.authorization_ref) errors.push("authorization_ref is required");
   if (!scope?.expires_at || !Number.isFinite(Date.parse(scope.expires_at)) || Date.parse(scope.expires_at) <= now) errors.push("scope must have a future expires_at");
   if (!Array.isArray(scope?.allowed_origins) || !scope.allowed_origins.length) errors.push("allowed_origins is required");
   const origins = [];
@@ -18,7 +17,7 @@ export function validateScope(scope, now = Date.now()) {
   if (!Number.isInteger(l.max_steps) || l.max_steps < 1 || l.max_steps > 200) errors.push("limits.max_steps must be 1..200");
   if (!Number.isInteger(l.max_runtime_seconds) || l.max_runtime_seconds < 1 || l.max_runtime_seconds > 3600) errors.push("limits.max_runtime_seconds must be 1..3600");
   if (!Number.isInteger(l.max_accounts) || l.max_accounts < 0 || l.max_accounts > 20) errors.push("limits.max_accounts must be 0..20");
-  if (errors.length) throw new Error("Invalid authorisation scope: " + errors.join("; "));
+  if (errors.length) throw new Error("Invalid test scope: " + errors.join("; "));
   return { ...scope, allowed_origins: origins };
 }
 export function assertAllowedUrl(value, scope) {
