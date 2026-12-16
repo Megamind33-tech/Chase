@@ -85,7 +85,7 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
   const cookiesAfter = await ctx.cookies();
   const params = landed ? Object.fromEntries([...new URL(landed).searchParams].filter(([k]) => k.startsWith('utm_'))) : {};
   const result = {
-    profile, label: P.label, browser_config: configName, config: BROWSER_MATRIX[configName], run: runIndex, labelled: 'SIMULATED',
+    profile, label: P.label, browser_config: configName, browser_engine: browserEngineFor(configName), config: BROWSER_MATRIX[configName], run: runIndex, labelled: 'SIMULATED',
     experiment_settings: { fingerprint_injector_enabled: !!experiment.fingerprint_injector_enabled, unique_fingerprint_per_visit: !!experiment.unique_fingerprint_per_visit, settings_source: experiment.settings_source },
     fingerprint_profile_id: generatedProfile?.id ?? null, fingerprint_profile: generatedProfile?.summary ?? null, fingerprint_profile_applied: !!generatedProfile, profile_application: typeof profileApplication !== 'undefined' ? profileApplication : null,
     isolated_context: !!experiment.unique_fingerprint_per_visit, start: SITE + P.path, selected_link: selected,
@@ -111,7 +111,7 @@ function summarise(rs) {
   const groups = {}; for (const r of rs) (groups[`${r.profile}/${r.browser_config}`] ??= []).push(r);
   const rows = Object.entries(groups).map(([key, a]) => {
     const second = a.filter(r => r.run === 2);
-    return { journey: key, label: a[0].label, runs: a.length, navigation_success_pct: pct(a, r => r.navigation_ok),
+    return { journey: key, label: a[0].label, browser_engine: a[0].browser_engine, runs: a.length, navigation_success_pct: pct(a, r => r.navigation_ok),
       redirect_reliability_pct: pct(a, r => r.redirect_ok), landing_availability_pct: pct(a, r => r.landing_ok),
       avg_latency_ms: avg(a), attribution_preserved_pct: pct(a, r => r.attribution_ok),
       session_continuity_pct: second.length ? pct(second, r => r.session_cookie_at_start) : null,
