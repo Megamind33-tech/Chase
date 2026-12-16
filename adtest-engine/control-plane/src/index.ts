@@ -303,8 +303,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if ((m = /^\/api\/firstparty\/(\w+)\/import-csv$/.exec(p)) && M === 'POST') {
     const net = m[1];
     try { const rows = parseFirstPartyCsv(await req.text());
-      if (rows.length) await env.DB.batch(rows.map(r => env.DB.prepare('INSERT OR REPLACE INTO first_party_analytics (network,date,sessions,ad_requests,clicks,source,imported_at) VALUES (?,?,?,?,?,?,?)')
-        .bind(net, r.date, r.sessions, r.ad_requests, r.clicks, 'csv_import', now())));
+      if (rows.length) await env.DB.batch(rows.map(r => env.DB.prepare('INSERT OR REPLACE INTO first_party_analytics (network,date,sessions,ad_requests,clicks,source,imported_at,impressions) VALUES (?,?,?,?,?,?,?,?)')
+        .bind(net, r.date, r.sessions, r.ad_requests, r.clicks, 'csv_import', now(), r.impressions)));
       return json({ imported: rows.length }); }
     catch (e: any) { return json({ error: e.message }, 400); }
   }
