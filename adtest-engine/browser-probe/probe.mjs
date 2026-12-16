@@ -135,17 +135,54 @@ async function worker() {
   await call('/api/runner/register', { runnerId: os.hostname(), kind: 'browser-probe', region: REGION, version: '1.0' }).catch(() => {});
   const beat = setInterval(() => call('/api/runner/register', { runnerId: os.hostname(), kind: 'browser-probe', region: REGION }).catch(() => {}), 60000);
   if (once) clearInterval(beat);
+  const runnerId = os.hostname();
+  const upload = async (runId, name, file) => {
+    const r = await fetch(`${CP}/api/runner/autonomous-artifact/${runId}/${encodeURIComponent(name)}`, {
+      method: 'PUT', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': name.endsWith('.png') ? 'image/png' : 'application/json' },
+      body: fs.readFileSync(file),
+    });
+    if (!r.ok) throw new Error(`artifact upload ${name}: ${r.status} ${await r.text()}`);
+  };
   for (;;) {
-    const { job } = await call('/api/runner/probe-lease', { runnerId: os.hostname(), region: REGION });
-    if (job) {
-      console.log(`probe ${job.linkId} ${job.url}`);
-      const profiles = path.join(here, '.profiles', job.linkId);            // session state persists per link on this runner
-      const { dir, report } = await probe(job.url, { linkId: job.linkId, profileDir: profiles });
-      const res = await call('/api/runner/probe-report', { linkId: job.linkId, probeId: job.probeId, report, har: JSON.parse(fs.readFileSync(path.join(dir, 'network.har'), 'utf8')) });
-      console.log(`reported ${report.outcome} → ${report.final.url} (check ${res.check_id})`);
-      await call('/api/runner/register', { runnerId: os.hostname(), kind: 'browser-probe', region: REGION, jobDone: true }).catch(() => {});
-    } else if (once) return console.log('no probe job'); else await sleep(5000);
-    if (once) return;
+    let worked = false;
+    const { job: autonomousJob } = await call('/api/runner/autonomous-lease', { runnerId, region: REGION });
+    if (autonomousJob) {
+      worked = true;
+      const { runId, scope, journey } = autonomousJob;
+      console.log(`autonomous run ${runId} origins=${scope.allowed_origins.join(',')}`);
+      const outDir = path.join(here, 'artifacts', runId);
+      let evidence;
+      try {
+        const { runAutonomous } = await import('./autonomous/agent.mjs');
+        evidence = await runAutonomous({ runId, scope, journey, outDir, shouldStop: async () => {
+          const h = await call('/api/runner/autonomous-heartbeat', { runId, runnerId, region: REGION });
+          return h.stop ? { stop: true, reason: h.reason } : false;
+        }});
+      } catch (error) {
+        evidence = { run_id: runId, mode: 'autonomous_authorised', status: 'failed', synthetic_activity: true, automation_disclosed: true, error: String(error.message ?? error) };
+      }
+      const names = fs.existsSync(outDir) ? fs.readdirSync(outDir).filter(n => n === 'evidence.json' || n === 'final.png' || /^step-\d+\.png$/.test(n)) : [];
+      for (const name of names) await upload(runId, name, path.join(outDir, name)).catch(error => console.error('artifact upload failed', name, error.message));
+      const finalEvidence = fs.existsSync(path.join(outDir, 'evidence.json')) ? JSON.parse(fs.readFileSync(path.join(outDir, 'evidence.json'), 'utf8')) : evidence;
+      await call('/api/runner/autonomous-complete', { runId, runnerId, status: finalEvidence.status ?? evidence.status ?? 'failed',
+        duration_ms: finalEvidence.duration_ms ?? null, stop_reason: finalEvidence.stop_reason ?? finalEvidence.error ?? null, evidence: finalEvidence });
+      await call('/api/runner/register', { runnerId, kind: 'autonomous-browser', region: REGION, jobDone: true }).catch(() => {});
+      console.log(`autonomous run ${runId} ${finalEvidence.status}`);
+    }
+    if (!worked) {
+      const { job } = await call('/api/runner/probe-lease', { runnerId, region: REGION });
+      if (job) {
+        worked = true;
+        console.log(`probe ${job.linkId} ${job.url}`);
+        const profiles = path.join(here, '.profiles', job.linkId);
+        const { dir, report } = await probe(job.url, { linkId: job.linkId, profileDir: profiles });
+        const res = await call('/api/runner/probe-report', { linkId: job.linkId, probeId: job.probeId, report, har: JSON.parse(fs.readFileSync(path.join(dir, 'network.har'), 'utf8')) });
+        console.log(`reported ${report.outcome} → ${report.final.url} (check ${res.check_id})`);
+        await call('/api/runner/register', { runnerId, kind: 'browser-probe', region: REGION, jobDone: true }).catch(() => {});
+      }
+    }
+    if (once) return worked ? undefined : console.log('no browser jobs');
+    if (!worked) await sleep(5000);
   }
 }
 
