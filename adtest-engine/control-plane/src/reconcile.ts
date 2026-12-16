@@ -115,7 +115,7 @@ export async function reconcile(env: Env, opts: { network?: string; days?: numbe
   const exposureRows = rows.filter(r => r.estimated_revenue_exposure_usd != null);
   return { window_days: days, since, summary: Object.values(byNet), rows,
     financial_evidence: {
-      estimated_revenue_exposure_usd: +exposureRows.reduce((sum, r) => sum + r.estimated_revenue_exposure_usd, 0).toFixed(2),
+      estimated_revenue_exposure_usd: +exposureRows.reduce((sum, r) => sum + (r.estimated_revenue_exposure_usd ?? 0), 0).toFixed(2),
       currency: 'USD', days_with_estimate: exposureRows.length,
       label: 'Indicative revenue exposure — not confirmed loss',
       formula: '(publisher-measured impressions − provider-reported impressions, floored at zero) × same-day provider-reported eCPM',
