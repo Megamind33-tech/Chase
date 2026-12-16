@@ -32,14 +32,13 @@ export default function () {
   const pages = (P.pages && P.pages.length) ? P.pages : [PATH0];
   const visitPages = pages;
   visitAttempt.add(1);
-  let ok = 0;
   for (let pi = 0; pi < visitPages.length; pi++) {
     const path = visitPages[pi];
     const url = `${ORIGIN}${path}`;
     const res = http.get(withLab(url), { tags: { page: path } });
     pageTime.add(res.timings.duration);
     if (!check(res, { 'page 200': r => r.status === 200 })) { pageFail.add(1); continue; }
-    pageOk.add(1); ok++;
+    pageOk.add(1);
     if (pi === 0) visitOk.add(1);
     const doc = parseHTML(res.body);
     const slots = doc.find('[data-ad-slot]');
@@ -64,5 +63,4 @@ export default function () {
     });
     sleep(Math.max(0.3, P.think_time_s ?? 1));
   }
-  if (ok === pages.length) visitOk.add(1);
 }
