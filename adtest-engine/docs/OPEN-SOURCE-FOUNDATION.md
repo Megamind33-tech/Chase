@@ -7,9 +7,10 @@ Inspected on 2026-12-16 (shallow clones of the default branches):
 | [grafana/k6](https://github.com/grafana/k6) | v2.4.0 (pinned submodule) | AGPL-3.0 | Load engine, `k6/http`, `k6/html`, `k6/browser`, REST API (live metrics, stop) | Low. CLI and JSON contract. Distribute source with binaries |
 | [microsoft/playwright](https://github.com/microsoft/playwright) | `bc16487`, npm `playwright@1.63.0` | Apache-2.0 | `launchPersistentContext` (cookies and storage persist per link), proxy routing, `request.redirectedFrom()`, `framenavigated`, tracing (`trace.zip`), screenshots | Low. npm dependency |
 | [mitmproxy/mitmproxy](https://github.com/mitmproxy/mitmproxy) | `b2d225a`, PyPI `mitmproxy==12.3.2` | MIT | `mitmdump`, the built-in **`savehar`** addon (HAR export), upstream TLS validation, addon API (`request`/`response`/`error` hooks) | Low. Python sidecar process per probe |
-| [apify/crawlee](https://github.com/apify/crawlee) | `54fcf79`, npm `crawlee@4.0.1` | Apache-2.0 | `PlaywrightCrawler`, `enqueueLinks({strategy:'same-hostname'})`, robots.txt support (`respectRobotsTxtFile`), request queue and limits | Moderate. Its defaults need changing (see below) |
+| [apify/crawlee](https://github.com/apify/crawlee) | `54fcf79`, npm `crawlee@4.0.1` | Apache-2.0 | `PlaywrightCrawler`, same-host discovery, robots.txt, request queue and limits | Moderate |
+| [siemens/link-checker-service](https://github.com/siemens/link-checker-service) | upstream service, separately deployed | MPL-2.0 | Cached, optimized batch URL-health checks; Chase stores its result alongside native redirect evidence | Low. Optional private HTTP service; configure endpoint and token |
 
-**Recommendation: use all four as upstream dependencies, with no forks.** Every requirement is met
+**Recommendation: use the four core libraries as upstream dependencies, with no forks; Siemens is an optional isolated service.** Every requirement is met
 through public extension points: the k6 CLI and REST API, the Playwright API, a mitmproxy addon
 script, and Crawlee options plus an `HttpClient` subclass. Forking would only add the maintenance
 cost described in `ARCHITECTURE.md` §1.3. k6 stays a pinned submodule because the runner image
@@ -82,11 +83,12 @@ Run against the local Cloudflare stack (`wrangler dev`) and a controlled fixture
 The earlier suites still pass: smartlink acceptance 31/31, Ad Manager contract 9/9.
 A sample report is in `docs/sample-probe-report.html`.
 
-## Not yet done
-- Runner image for the probe (Node + Python + Chromium). The k6 runner Dockerfile shows the pattern.
-- Probe runners in more than one real region (no simulated geography).
-- Dashboard view of probe reports (the API is ready: `/api/smartlinks/probes`, `/report`, `/har`).
-- Running mitmproxy in front of k6 for debugging specific requests (supported by mitmproxy; not wired in).
+## Remaining operational work
+- Deploy the browser-probe Docker image to a real runner host and keep its `.profiles` volume persistent.
+- Deploy probe runners in more than one real region; region labels must reflect actual runner locations.
+- Add the browser-probe report and HAR viewer to the dashboard (the API is available at `/api/smartlinks/probes`, `/report`, `/har`).
+- Optionally run mitmproxy in front of k6 for request-level diagnostics; browser probes already use mitmproxy and export HAR.
+- Deploy Siemens Link Checker Service privately, configure `SIEMENS_LINK_CHECKER_URL` and its bearer token secret, then apply migration `0099_siemens_checker_results.sql`. See `SIEMENS-LINK-CHECKER.md`.
 
 ## Crawlee fingerprint capability: inspection and decision
 
