@@ -39,6 +39,34 @@ const V = {
     return `<div class="note">Traffic runs only against hosts that serve the verification token at <code>/.well-known/adtest-verify.txt</code>.</div>
       <div class="card"><h3>Authorised targets</h3>${form('newTarget', [['host', 'Host (e.g. example.com)'], ['note', 'Note']], 'Add host')}<br>${table(await api('/targets'), [['Host', 'host'], ['Token', 'verify_token'], ['Verified', 'verified_at'], ['', 0, x => `<button class="sm" data-verify="${esc(x.host)}">Verify</button>`]])}</div><br>
       <div class="card"><h3>Global limits</h3><p class="muted">Max VUs ${s.max_vus} · max visits/run ${n(s.max_visits_per_run)} (edit in Settings). Geographic regions = where runners are deployed.</p></div>`; },
+  async 'Autonomous agents'() {
+    const runs = await api('/autonomous/runs');
+    const recent = runs.map(x => ({...x, status: x.status.replace(/_/g, ' ')}));
+    return `<div class="note">Autonomous customer-journey testing runs only against Chase targets that have completed ownership verification. Every run needs a written authorisation reference, expiry, exact allowed origins and bounded limits. CAPTCHA pauses the run for human verification; it is never bypassed. Activity is labelled synthetic.</div>
+      <div class="card"><h3>Queue an autonomous journey</h3>
+        <form class="f" id="autonomousRun">
+          <label>Written authorisation reference<input name="authorization_ref" required placeholder="Signed scope / client ticket ID"></label>
+          <label>Authorisation expiry<input name="expires_at" type="datetime-local" required></label>
+          <label>Allowed origins (JSON array)<textarea name="allowed_origins" rows="2" required>["https://staging.example.com"]</textarea></label>
+          <label>Run limits (JSON object)<textarea name="limits" rows="2" required>{"max_steps":20,"max_runtime_seconds":300,"max_accounts":1}</textarea></label>
+          <label>Journey (JSON object)<textarea name="journey" rows="10" required>{
+  "create_test_account": true,
+  "verify_email": true,
+  "steps": [
+    {"action":"goto","url":"https://staging.example.com/register"},
+    {"action":"fill","selector":"input[name=email]","value":"$TEST_EMAIL"},
+    {"action":"fill","selector":"input[name=password]","value":"$TEST_PASSWORD"},
+    {"action":"click","selector":"button[type=submit]"},
+    {"action":"assertVisible","selector":"[data-testid=welcome]"},
+    {"action":"screenshot"}
+  ]
+}</textarea></label>
+          <button>Queue autonomous run</button>
+        </form>
+        <p class="muted">For account creation, configure the browser runner with CHASE_TEST_EMAIL_DOMAIN, CHASE_INBOX_API_URL, CHASE_INBOX_API_TOKEN and CHASE_VAULT_KEY. The inbox domain must be yours.</p>
+      </div><br>
+      <div class="card"><h3>Autonomous run history</h3>${table(recent, [['Created','created_at'],['Run ID','id'],['Status',0,x=>esc(x.status)],['Runner','runner_id'],['Duration',0,x=>x.duration_ms ? n(x.duration_ms)+' ms' : '—'],['Evidence',0,x=>x.status==='queued'||x.status==='leased'||x.status==='running'?'—':`<a href="/api/autonomous/runs/${encodeURIComponent(x.id)}/report" target="_blank">JSON evidence</a>`],['Artifacts','artifact_count'],['',0,x=>['queued','leased','running'].includes(x.status.replace(/ /g,'_'))?`<button class="sm ghost" data-autonomous-stop="${esc(x.id)}">Stop</button>`: '']])}</div>`;
+  },
   async 'Browser testing'() { const r = (await api('/runs')).filter(x => x.mode === 'browser');
     return `<div class="card"><h3>Browser runs (k6 browser / Chromium)</h3>${table(r, [['Campaign', 'campaign'], ['Status', 0, st], ['Pages OK', 'page_ok'], ['Ad slots rendered', 'ad_containers_rendered'], ['LCP p90', 0, x => x.lcp_p90_ms ? Math.round(x.lcp_p90_ms) + ' ms' : '—'], ['When', 0, x => x.created_at.slice(0, 16).replace('T', ' ')]])}</div>`; },
   async 'Performance analytics'() { const r = (await api('/runs')).filter(x => x.status === 'succeeded' || x.status === 'stopped');
@@ -148,7 +176,7 @@ const budgetBars = b => [['Today', b.spentToday, b.daily], ['This month', b.spen
   return `<p>${l}: ${usd(s)} of ${usd(m)}</p><div class="bar"><i class="${p >= 100 ? 'bad' : ''}" style="width:${p}%"></i></div>`; }).join('') + (b.exceeded ? '<p class="err">Limit reached — testing suspended.</p>' : '');
 
 const NAV_GROUPS = [
-  ['Testing', ['Overview', 'Test campaigns', 'Traffic simulator', 'Browser testing', 'Performance analytics', 'Fraud detection lab', 'Execution history']],
+  ['Testing', ['Overview', 'Test campaigns', 'Autonomous agents', 'Traffic simulator', 'Browser testing', 'Performance analytics', 'Fraud detection lab', 'Execution history']],
   ['Smartlink Intelligence', ['◆ Smartlink Overview', '◆ Link Registry', '◆ Redirect Explorer', '◆ Destination Intelligence', '◆ Geographic Monitoring', '◆ Performance Analytics', '◆ Anomaly Detection', '◆ Monitoring History', '◆ Smartlink Analyst']],
   ['Revenue & reporting', ['Network integrations', '◆ Provider Integrations', 'Reconciliation']],
   ['Operations', ['Infrastructure costs', 'Settings']],
@@ -179,6 +207,12 @@ $('#logout').onclick = async () => { await fetch('/api/logout'); show(false); };
 document.addEventListener('submit', async e => { const f = e.target, d = fd(f); if (f.id === 'loginForm') return; e.preventDefault();
   try { if (f.id === 'newCamp') await api('/campaigns', { method: 'POST', body: { name: d.name, target_url: d.target_url, mode: d.mode, vus: d.vus, visits_target: d.visits_target, duration_s: d.duration_s, daily_visit_cap: d.daily_visit_cap, interval_minutes: d.interval_minutes || null,
       profile: { viewport: d.viewport, pages: d.pages.split(',').map(s => s.trim()).filter(Boolean), think_time_s: +d.think_time_s, latency_ms: +d.latency_ms, error_injection_rate: +d.error_injection_rate, lab_params: +d.latency_ms > 0 || +d.error_injection_rate > 0 } } });
+    if (f.id === 'autonomousRun') {
+      const origins = JSON.parse(d.allowed_origins), limits = JSON.parse(d.limits), journey = JSON.parse(d.journey);
+      const expires = new Date(d.expires_at).toISOString();
+      const r = await api('/autonomous/runs', { method: 'POST', body: { scope: { authorised: true, authorization_ref: d.authorization_ref, expires_at: expires, allowed_origins: origins, limits }, journey } });
+      alert(`Autonomous run queued: ${r.id}`);
+    }
     if (f.id === 'newTarget') { const r = await api('/targets', { method: 'POST', body: d }); alert(r.instructions + '\n\n' + r.verify_token); }
     if (f.id === 'newLink') { const r = await api('/smartlinks', { method: 'POST', body: { ...d, labels: d.labels.split(',').map(x => x.trim()).filter(Boolean), network: d.network || null } }); if (r.id) await api(`/smartlinks/${r.id}/check`, { method: 'POST' }); }
     if (f.id === 'ask') { await showAnswer(d.q); return; }
@@ -197,6 +231,7 @@ document.addEventListener('click', async e => {
     try { const r = await api('/campaigns/bulk-action', { method: 'POST', body: { action: t.campbulk } }); alert(JSON.stringify(r, null, 2)); render(); } catch (err) { alert(err.message); } return; }
   try { if (t.run) { const r = await api(`/campaigns/${t.run}/run`, { method: 'POST' }); alert(`Run ${r.status}${r.reason ? ': ' + r.reason : ''} (est. ${usd(r.estimate_usd)})`); }
     if (t.stop) await api(`/runs/${t.stop}/stop`, { method: 'POST' });
+    if (t.autonomousStop) await api(`/autonomous/runs/${t.autonomousStop}/stop`, { method: 'POST' });
     if (t.verify) alert((await api(`/targets/${encodeURIComponent(t.verify)}/verify`, { method: 'POST' })).verified ? 'Verified' : 'Verification failed');
     if (t.sync) alert(JSON.stringify(await api(`/integrations/${t.sync}/sync`, { method: 'POST' })));
     if (t.csv) { const csv = prompt('Paste CSV: date,impressions,clicks,revenue_usd'); if (csv) alert(JSON.stringify(await api(`/integrations/${t.csv}/import-csv`, { method: 'POST', body: csv }))); }
@@ -206,5 +241,5 @@ document.addEventListener('click', async e => {
     if (t.slhops) sessionStorage.slcheck = t.slhops;
     if (t.slaccept) await api(`/smartlinks/${t.slaccept}/accept-destination`, { method: 'POST' });
     if (t.resolve) await api(`/alerts/${t.resolve}/resolve`, { method: 'POST' });
-    if (t.run || t.stop || t.verify || t.sync || t.csv || t.slcheck || t.sltoggle || t.slhops || t.slaccept || t.resolve) render(); } catch (err) { alert(err.message); } });
+    if (t.run || t.stop || t.autonomousStop || t.verify || t.sync || t.csv || t.slcheck || t.sltoggle || t.slhops || t.slaccept || t.resolve) render(); } catch (err) { alert(err.message); } });
 api('/overview').then(() => { show(true); render(); }).catch(() => show(false));
