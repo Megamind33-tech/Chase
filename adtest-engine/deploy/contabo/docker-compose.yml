@@ -1,0 +1,24 @@
+# Browser-probe runner on a Contabo VPS (one VPS = one region).
+# Run from this directory:  docker compose --env-file .env up -d --build
+# The runner polls the control plane outbound. No ports are published.
+services:
+  probe:
+    build:
+      context: ../../browser-probe          # adtest-engine/browser-probe (the Dockerfile lives there)
+      dockerfile: Dockerfile
+    image: adtest-browser-probe:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      RUNNER_REGION: ${RUNNER_REGION:?set RUNNER_REGION in .env}
+    shm_size: "1gb"                          # Chromium needs shared memory
+    mem_limit: 3g
+    cpus: 2
+    security_opt: ["seccomp=unconfined"]     # Chromium sandbox under Docker; see README
+    volumes:
+      - probe-profiles:/app/.profiles        # persistent per-link browser profiles
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+volumes:
+  probe-profiles:
