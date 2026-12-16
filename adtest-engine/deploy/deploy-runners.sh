@@ -10,6 +10,7 @@ set -euo pipefail
 : "${CONTROL_PLANE_URL:?set CONTROL_PLANE_URL}"; : "${RUNNER_TOKEN:?set RUNNER_TOKEN}"
 REGIONS=${REGIONS:-"iad lhr fra sin"}
 KINDS=${KINDS:-"k6 probe"}
+K6_MITM=${K6_MITM:-0} # 1 enables diagnostic proxy capture; it adds overhead and is not a benchmark default
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
 deploy_one() {
@@ -24,7 +25,7 @@ deploy_one() {
     if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); fi
   done
   fly secrets set "${secrets[@]}" -a "$app" >/dev/null
-  fly deploy "$context" -a "$app" -c "$cfg" --dockerfile "$df" --region "$region" --env RUNNER_REGION="$region" --now
+  fly deploy "$context" -a "$app" -c "$cfg" --dockerfile "$df" --region "$region" --env RUNNER_REGION="$region" --env ADTEST_K6_MITM="$K6_MITM" --now
 }
 
 for region in $REGIONS; do
