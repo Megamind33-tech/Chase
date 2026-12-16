@@ -8,7 +8,7 @@ on:
       - 'adtest-engine/browser-probe/**'
       - '.github/workflows/browser-profile-proof.yml'
   pull_request:
-    branches: [main]
+    branches: [main, codex/full-browser-profile-ab-proof]
     paths:
       - 'adtest-engine/browser-probe/**'
       - '.github/workflows/browser-profile-proof.yml'
