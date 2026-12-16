@@ -269,6 +269,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json((await env.DB.prepare('SELECT id,status,runner_id,created_at,started_at,finished_at,stop_reason,duration_ms,artifact_count FROM autonomous_runs ORDER BY created_at DESC LIMIT 200').all()).results);
   }
   let autonomousMatch: RegExpExecArray | null;
+  if ((autonomousMatch = /^\/api\/autonomous\/runs\/([\w-]+)\/artifacts\/(evidence\.json|final\.png|step-\d+\.png)$/.exec(p)) && M === 'GET') {
+    const obj = await env.REPORTS.get(`autonomous/${autonomousMatch[1]}/${autonomousMatch[2]}`);
+    return obj ? new Response(obj.body, { headers: { 'content-type': autonomousMatch[2].endsWith('.png') ? 'image/png' : 'application/json', 'cache-control': 'private, max-age=60' } }) : json({ error: 'artifact not found' }, 404);
+  }
   if ((autonomousMatch = /^\/api\/autonomous\/runs\/([\w-]+)\/report$/.exec(p)) && M === 'GET') {
     const run = await env.DB.prepare('SELECT report_key FROM autonomous_runs WHERE id=?').bind(autonomousMatch[1]).first<any>();
     if (!run?.report_key) return json({ error: 'report not available' }, 404);
