@@ -14,7 +14,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$TMP/www" "$TMP/conf"
 printf 'AdTest mitmproxy smoke test\n' > "$TMP/www/index.html"
-python3 -m http.server 18080 --bind 127.0.0.1 --directory "$TMP/www" >"$TMP/http.log" 2>&1 &
+python3 -m http.server 18080 --bind 0.0.0.0 --directory "$TMP/www" >"$TMP/http.log" 2>&1 &
 SERVER_PID=$!
 "$MITMDUMP" --listen-host 127.0.0.1 --listen-port 18081 -q \
   --set "hardump=$TMP/network.har" --set "confdir=$TMP/conf" \
@@ -37,7 +37,7 @@ cat > "$TMP/smoke.js" <<'JS'
 import http from 'k6/http';
 import { check } from 'k6';
 export default function () {
-  const response = http.get('http://127.0.0.1:18080/');
+  const response = http.get('http://adtest-proxy.test:18080/');
   check(response, { 'fixture returns 200 through mitmproxy': r => r.status === 200 });
 }
 JS
@@ -48,5 +48,5 @@ kill -INT "$MITM_PID"
 wait "$MITM_PID" || true
 MITM_PID=""
 test -s "$TMP/network.har"
-grep -q '127.0.0.1:18080' "$TMP/flows.jsonl"
+grep -q 'adtest-proxy.test:18080' "$TMP/flows.jsonl"
 echo "PASS k6 HTTP traffic traversed mitmproxy; HAR and flow log were written."
