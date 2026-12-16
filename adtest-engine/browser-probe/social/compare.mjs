@@ -34,25 +34,35 @@ function runArm(name, injector, unique) {
 const off = runArm('off', false, false);
 const on = runArm('on', true, true);
 const rate = (rows, predicate) => rows.length ? Math.round(100 * rows.filter(predicate).length / rows.length) : null;
+const average = rows => {
+  const values = rows.map(row => row.latency_ms).filter(Number.isFinite);
+  return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length) : null;
+};
+const armMetrics = rows => ({
+  visits: rows.length,
+  navigation_success_pct: rate(rows, row => row.navigation_ok),
+  redirect_success_pct: rate(rows, row => row.redirect_ok),
+  landing_success_pct: rate(rows, row => row.landing_ok),
+  attribution_success_pct: rate(rows, row => row.attribution_ok),
+  avg_latency_ms: average(rows),
+  webdriver_visible_pct: rate(rows, row => row.webdriver_visible === true),
+  session_cookie_present_on_repeat_pct: rate(rows.filter(row => row.run === 2), row => row.session_cookie_at_start),
+  browser_errors: rows.reduce((sum, row) => sum + (row.browser_errors?.length ?? 0), 0),
+  blocked_ad_requests: rows.reduce((sum, row) => sum + (row.blocked_ad_requests?.length ?? 0), 0),
+});
 const summary = {
   label: 'Controlled A/B — bundled local fixtures only; all journeys are labelled simulated automation.',
   generated_at: new Date().toISOString(),
   off: {
-    visits: off.length,
-    navigation_success_pct: rate(off, r => r.navigation_ok),
-    attribution_success_pct: rate(off, r => r.attribution_ok),
-    webdriver_visible_pct: rate(off, r => r.webdriver_visible === true),
-    profiles_applied: off.filter(r => r.fingerprint_profile_applied).length,
+    ...armMetrics(off),
+    profiles_applied: off.filter(row => row.fingerprint_profile_applied).length,
   },
   on: {
-    visits: on.length,
-    navigation_success_pct: rate(on, r => r.navigation_ok),
-    attribution_success_pct: rate(on, r => r.attribution_ok),
-    webdriver_visible_pct: rate(on, r => r.webdriver_visible === true),
-    profiles_applied: on.filter(r => r.fingerprint_profile_applied).length,
-    profile_application_success_pct: rate(on.filter(r => r.profile_application?.applied), r => Object.values(r.profile_application.checks).every(Boolean)),
-    distinct_profile_ids: new Set(on.map(r => r.fingerprint_profile_id).filter(Boolean)).size,
-    isolated_contexts_pct: rate(on, r => r.isolated_context === true),
+    ...armMetrics(on),
+    profiles_applied: on.filter(row => row.fingerprint_profile_applied).length,
+    profile_application_success_pct: rate(on.filter(row => row.profile_application?.applied), row => Object.values(row.profile_application.checks).every(Boolean)),
+    distinct_profile_ids: new Set(on.map(row => row.fingerprint_profile_id).filter(Boolean)).size,
+    isolated_contexts_pct: rate(on, row => row.isolated_context === true),
   },
   interpretation: {
     profile_application: 'ON arm passes only when the browser-measured user agent, viewport, device scale factor and locale match the generated supported Playwright profile options.',
