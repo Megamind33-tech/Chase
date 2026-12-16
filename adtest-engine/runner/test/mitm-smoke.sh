@@ -63,7 +63,7 @@ export default async function () {
   await context.close();
 }
 JS
-K6_BROWSER_ARGS='no-sandbox,proxy-server=127.0.0.1:18081,proxy-bypass-list=<-loopback>,ignore-certificate-errors' \
+K6_BROWSER_ARGS='no-sandbox,disable-dev-shm-usage,proxy-server=127.0.0.1:18081,proxy-bypass-list=<-loopback>,ignore-certificate-errors' \
   "$K6_BIN" run --quiet "$TMP/browser-smoke.js"
 
 kill -INT "$MITM_PID"
