@@ -19,7 +19,8 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
   const P = PROFILES[profile];
   // A unique visit always receives an applied generated profile; otherwise the injector toggle
   // controls application and the generated profile is reused for repeatability.
-  const applyGenerated = experiment.fingerprint_injector_enabled || experiment.unique_fingerprint_per_visit;
+  if (experiment.unique_fingerprint_per_visit && !experiment.fingerprint_injector_enabled) throw new Error('Unique fingerprint per visit requires Fingerprint Injector to be ON');
+  const applyGenerated = experiment.fingerprint_injector_enabled;
   let generatedProfile = null;
   if (applyGenerated && experiment.unique_fingerprint_per_visit) {
     generatedProfile = generateUniqueFingerprintProfile(seenProfileIds);
