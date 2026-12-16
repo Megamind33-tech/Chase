@@ -24,7 +24,9 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
   const browserType = browserEngineFor(configName) === 'webkit' ? webkit : chromium;
   let generatedProfile = null;
   if (applyGenerated && experiment.unique_fingerprint_per_visit) {
-    generatedProfile = generateUniqueFingerprintProfile(seenProfileIds, configName);
+    generatedProfile = configName.startsWith('desktop-')
+      ? generateUniqueFingerprintProfile(seenProfileIds, configName)
+      : generateFingerprintProfile(configName); // mobile profiles preserve device emulation; isolate context without claiming a distinct hardware profile
   } else if (applyGenerated) {
     if (!sharedProfiles.has(configName)) sharedProfiles.set(configName, generateFingerprintProfile(configName));
     generatedProfile = sharedProfiles.get(configName);

@@ -1,0 +1,48 @@
+name: Autonomous runner integration checks
+on:
+  pull_request:
+    paths:
+      - "adtest-engine/browser-probe/**"
+      - "adtest-engine/control-plane/**"
+      - ".github/workflows/autonomous-integration.yml"
+  push:
+    branches:
+      - "codex/connect-autonomous-agent-control-plane"
+    paths:
+      - "adtest-engine/browser-probe/**"
+      - "adtest-engine/control-plane/**"
+      - ".github/workflows/autonomous-integration.yml"
+jobs:
+  browser-runner:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adtest-engine/browser-probe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: adtest-engine/browser-probe/package-lock.json
+      - run: npm ci
+      - run: npm run autonomous:test
+      - run: node --check probe.mjs
+      - run: node --check autonomous/agent.mjs
+      - run: node --check autonomous/scope.mjs
+  control-plane:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adtest-engine/control-plane
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: adtest-engine/control-plane/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: node --check public/app.js
+      - run: npx wrangler deploy --dry-run

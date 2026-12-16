@@ -71,7 +71,7 @@ const summary = {
   },
   interpretation: {
     primary_comparison: 'OFF versus ON holds visit context strategy constant, isolating the effect of applying supported generated desktop Chromium context options.',
-    unique_visit_comparison: 'The separate unique_visit arm measures fresh isolated contexts and per-visit profile uniqueness. Session continuity is not applicable to this arm because each visit has a separate cookie jar.',
+    unique_visit_comparison: "The separate unique_visit arm measures fresh isolated browser contexts. Desktop generated profile instances may differ; mobile profiles deliberately retain the device descriptor's stable user agent/locale and are not claimed to be unique hardware fingerprints. Session continuity is not applicable because each visit has a separate cookie jar.",
     profile_application: 'A profile passes only when live browser measurements of supported Playwright fields match the generated profile options. Mobile device emulation is retained and is not overwritten by a desktop profile.',
     automation_visibility: 'navigator.webdriver is expected to remain true in every arm.',
     scope: 'This comparison runs repository-owned local fixtures. It does not send test traffic to third-party origins or create ad impressions/clicks.',

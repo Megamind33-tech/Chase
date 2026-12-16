@@ -136,7 +136,51 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (p.startsWith('/api/runner/probe-')) { const r = await probeRunnerApi(req, env, p); if (r) return r; }
     if (p === '/api/runner/register') { const b = await req.json<any>(); await registerRunner(env, b); return json({ ok: true }); }
     if (p === '/api/runner/browser-settings' && M === 'GET') { const s = await settings(env); return json({ fingerprint_injector_enabled: s.fingerprint_injector_enabled === '1', unique_fingerprint_per_visit: s.unique_fingerprint_per_visit === '1' }); }
+    const artifactMatch = /^\/api\/runner\/autonomous-artifact\/([\w-]+)\/([\w.-]+)$/.exec(p);
+    if (artifactMatch && M === 'PUT') {
+      const [, runId, name] = artifactMatch;
+      if (!/^(evidence\.json|final\.png|step-\d+\.png)$/.test(name)) return json({ error: 'invalid artifact name' }, 400);
+      const run = await env.DB.prepare('SELECT status FROM autonomous_runs WHERE id=?').bind(runId).first<any>();
+      if (!run || !['leased','running'].includes(run.status)) return json({ error: 'run is not accepting artifacts' }, 409);
+      const key = `autonomous/${runId}/${name}`;
+      await env.REPORTS.put(key, req.body, { httpMetadata: { contentType: req.headers.get('content-type') ?? 'application/octet-stream' } });
+      await env.DB.prepare('UPDATE autonomous_runs SET artifact_count=artifact_count+1 WHERE id=?').bind(runId).run();
+      return json({ ok: true, key });
+    }
     const body = M === 'POST' ? await req.json<any>() : {};
+    if (p === '/api/runner/autonomous-lease' && M === 'POST') {
+      const runnerId = String(body.runnerId ?? '');
+      if (!runnerId) return json({ error: 'runnerId required' }, 400);
+      await registerRunner(env, { runnerId, kind: 'autonomous-browser', region: body.region });
+      const r = await coord(env).fetch('https://do/autonomous/lease', { method: 'POST', body: JSON.stringify({ runnerId }) });
+      const { runId } = await r.json<any>();
+      if (!runId) return json({ job: null });
+      const run = await env.DB.prepare("SELECT * FROM autonomous_runs WHERE id=? AND status='queued'").bind(runId).first<any>();
+      if (!run) return json({ job: null });
+      await env.DB.prepare("UPDATE autonomous_runs SET status='leased', runner_id=?, started_at=? WHERE id=? AND status='queued'").bind(runnerId, now(), runId).run();
+      return json({ job: { runId, scope: JSON.parse(run.scope_json), journey: JSON.parse(run.journey_json) } });
+    }
+    if (p === '/api/runner/autonomous-heartbeat' && M === 'POST') {
+      const run = await env.DB.prepare('SELECT * FROM autonomous_runs WHERE id=?').bind(body.runId).first<any>();
+      if (!run || run.runner_id !== body.runnerId || !['leased','running'].includes(run.status)) return json({ stop: true, reason: 'unknown run or runner lease' });
+      const flag = await (await coord(env).fetch(`https://do/autonomous/stopflag?run=${encodeURIComponent(run.id)}`)).json<any>();
+      if (flag.stop) return json({ stop: true, reason: flag.reason ?? 'stopped' });
+      await env.DB.prepare("UPDATE autonomous_runs SET status='running' WHERE id=?").bind(run.id).run();
+      return json({ stop: false });
+    }
+    if (p === '/api/runner/autonomous-complete' && M === 'POST') {
+      const run = await env.DB.prepare('SELECT * FROM autonomous_runs WHERE id=?').bind(body.runId).first<any>();
+      if (!run || run.runner_id !== body.runnerId) return json({ error: 'unknown run or runner mismatch' }, 404);
+      const allowed = ['passed','failed','verification_required','stopped'];
+      if (!allowed.includes(body.status)) return json({ error: 'invalid autonomous result status' }, 400);
+      const key = `autonomous/${run.id}/evidence.json`;
+      const evidence = body.evidence ?? {};
+      await env.REPORTS.put(key, JSON.stringify({ ...evidence, run_id: run.id, control_plane_status: body.status }), { httpMetadata: { contentType: 'application/json' } });
+      await env.DB.prepare('UPDATE autonomous_runs SET status=?, finished_at=?, report_key=?, duration_ms=?, stop_reason=? WHERE id=?')
+        .bind(body.status, now(), key, body.duration_ms ?? evidence.duration_ms ?? null, body.stop_reason ?? evidence.error ?? null, run.id).run();
+      await registerRunner(env, { runnerId: body.runnerId, kind: 'autonomous-browser', jobDone: true });
+      return json({ ok: true, report_key: key });
+    }
     if (p === '/api/runner/lease') {
       await registerRunner(env, { runnerId: body.runnerId, kind: 'k6', region: body.region });
       if ((await budgetState(env)).exceeded) return json({ job: null, reason: 'budget' });
@@ -186,6 +230,61 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
   // ----- admin endpoints -----
   if (p.startsWith('/api/smartlinks') || p.startsWith('/api/alerts/')) { const r = (await probeAdminApi(req, env, p)) ?? (await smartlinkApi(req, env, p)); if (r) return r; }
+  if (p === '/api/autonomous/runs' && M === 'POST') {
+    const input = await req.json<any>();
+    const scope = input.scope ?? {}, journey = input.journey ?? {};
+    const origins = Array.isArray(scope.allowed_origins) ? scope.allowed_origins : [];
+    const limits = scope.limits ?? {};
+    if (scope.authorised !== true || !scope.authorization_ref || !scope.expires_at || !Number.isFinite(Date.parse(scope.expires_at)) || Date.parse(scope.expires_at) <= Date.now()) return json({ error: 'valid written authorisation reference and future expiry are required' }, 400);
+    if (!origins.length || origins.length > 20 || new Set(origins).size !== origins.length) return json({ error: 'allowed_origins must contain 1..20 unique exact origins' }, 400);
+    for (const raw of origins) {
+      let u: URL;
+      try { u = new URL(raw); } catch { return json({ error: `invalid origin: ${raw}` }, 400); }
+      if (!['https:','http:'].includes(u.protocol) || u.origin !== raw.replace(/\/$/, '') || u.username || u.password ||
+          (u.protocol === 'http:' && !['localhost','127.0.0.1','::1'].includes(u.hostname))) return json({ error: `origin must be an exact HTTPS origin (HTTP only localhost): ${raw}` }, 400);
+      const target = await env.DB.prepare('SELECT verified_at FROM authorized_targets WHERE host=?').bind(u.host).first<any>();
+      if (!target?.verified_at) return json({ error: `origin is not verified in Chase authorised targets: ${u.host}` }, 400);
+    }
+    if (!Number.isInteger(limits.max_steps) || limits.max_steps < 1 || limits.max_steps > 200 ||
+        !Number.isInteger(limits.max_runtime_seconds) || limits.max_runtime_seconds < 1 || limits.max_runtime_seconds > 3600 ||
+        !Number.isInteger(limits.max_accounts) || limits.max_accounts < 0 || limits.max_accounts > 20) return json({ error: 'invalid run limits' }, 400);
+    if (!Array.isArray(journey.steps) || !journey.steps.length || journey.steps.length > limits.max_steps) return json({ error: 'journey steps missing or exceed max_steps' }, 400);
+    const actions = new Set(['goto','click','fill','select','check','wait','assertText','assertVisible','screenshot']);
+    for (const [i, step] of journey.steps.entries()) {
+      if (!actions.has(step.action)) return json({ error: `unsupported journey action at step ${i+1}` }, 400);
+      if (step.action === 'goto') {
+        try { if (!origins.includes(new URL(step.url).origin)) return json({ error: `step ${i+1} navigates outside allowed origins` }, 400); }
+        catch { return json({ error: `invalid URL at step ${i+1}` }, 400); }
+      }
+      if (['click','fill','select','check','assertText','assertVisible'].includes(step.action) && !step.selector) return json({ error: `selector required at step ${i+1}` }, 400);
+    }
+    if (journey.create_test_account === true && limits.max_accounts < 1) return json({ error: 'scope does not permit test account creation' }, 400);
+    if (journey.verify_email === true && journey.create_test_account !== true) return json({ error: 'verify_email requires an authorised test account' }, 400);
+    const id = uid();
+    await env.DB.prepare("INSERT INTO autonomous_runs (id,scope_json,journey_json,status,created_at) VALUES (?,?,?,'queued',?)")
+      .bind(id, JSON.stringify({ ...scope, allowed_origins: origins }), JSON.stringify(journey), now()).run();
+    await coord(env).fetch('https://do/autonomous/enqueue', { method: 'POST', body: JSON.stringify({ runId: id }) });
+    return json({ id, status: 'queued', mode: 'autonomous_authorised' }, 201);
+  }
+  if (p === '/api/autonomous/runs' && M === 'GET') {
+    return json((await env.DB.prepare('SELECT id,status,runner_id,created_at,started_at,finished_at,stop_reason,duration_ms,artifact_count FROM autonomous_runs ORDER BY created_at DESC LIMIT 200').all()).results);
+  }
+  let autonomousMatch: RegExpExecArray | null;
+  if ((autonomousMatch = /^\/api\/autonomous\/runs\/([\w-]+)\/artifacts\/(evidence\.json|final\.png|step-\d+\.png)$/.exec(p)) && M === 'GET') {
+    const obj = await env.REPORTS.get(`autonomous/${autonomousMatch[1]}/${autonomousMatch[2]}`);
+    return obj ? new Response(obj.body, { headers: { 'content-type': autonomousMatch[2].endsWith('.png') ? 'image/png' : 'application/json', 'cache-control': 'private, max-age=60' } }) : json({ error: 'artifact not found' }, 404);
+  }
+  if ((autonomousMatch = /^\/api\/autonomous\/runs\/([\w-]+)\/report$/.exec(p)) && M === 'GET') {
+    const run = await env.DB.prepare('SELECT report_key FROM autonomous_runs WHERE id=?').bind(autonomousMatch[1]).first<any>();
+    if (!run?.report_key) return json({ error: 'report not available' }, 404);
+    const obj = await env.REPORTS.get(run.report_key);
+    return obj ? new Response(obj.body, { headers: { 'content-type': 'application/json' } }) : json({ error: 'report missing' }, 404);
+  }
+  if ((autonomousMatch = /^\/api\/autonomous\/runs\/([\w-]+)\/stop$/.exec(p)) && M === 'POST') {
+    await coord(env).fetch('https://do/autonomous/stop', { method: 'POST', body: JSON.stringify({ runId: autonomousMatch[1], reason: 'stopped by operator' }) });
+    await env.DB.prepare("UPDATE autonomous_runs SET status='stopped',stop_reason='stopped by operator',finished_at=? WHERE id=? AND status='queued'").bind(now(), autonomousMatch[1]).run();
+    return json({ ok: true });
+  }
   if (p === '/api/overview') {
     const b = await budgetState(env);
     const runs = await env.DB.prepare(`SELECT status, COUNT(*) n, SUM(visits) v FROM runs GROUP BY status`).all();

@@ -19,7 +19,11 @@ deploy_one() {
   if [ "$kind" = "probe" ]; then cfg="$root/deploy/fly-browser-probe.toml"; df="browser-probe/Dockerfile"; else cfg="$root/deploy/fly-k6-runner.toml"; df="runner/Dockerfile"; fi
   echo "==> $app in $region"
   fly apps create "$app" 2>/dev/null || true
-  fly secrets set CONTROL_PLANE_URL="$CONTROL_PLANE_URL" RUNNER_TOKEN="$RUNNER_TOKEN" RUNNER_REGION="$region" -a "$app" >/dev/null
+  local secrets=(CONTROL_PLANE_URL="$CONTROL_PLANE_URL" RUNNER_TOKEN="$RUNNER_TOKEN" RUNNER_REGION="$region")
+  for name in CHASE_TEST_EMAIL_DOMAIN CHASE_INBOX_API_URL CHASE_INBOX_API_TOKEN CHASE_VAULT_KEY; do
+    if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); fi
+  done
+  fly secrets set "${secrets[@]}" -a "$app" >/dev/null
   fly deploy -a "$app" -c "$cfg" --dockerfile "$df" --regions "$region" --env RUNNER_REGION="$region" --now
 }
 
