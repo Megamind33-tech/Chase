@@ -53,8 +53,8 @@ export async function reconcile(env: Env, opts: { network?: string; days?: numbe
   const since = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
   const bind: any[] = [since]; let netClause = '';
   if (opts.network) { netClause = ' AND network=?'; bind.push(opts.network); }
-  const reported = (await env.DB.prepare(`SELECT network, date, impressions, clicks, revenue_usd, currency, source FROM revenue_reports WHERE date>=?${netClause}`).bind(...bind).all<any>()).results;
-  const firstParty = (await env.DB.prepare(`SELECT network, date, sessions, ad_requests, impressions, clicks, source FROM first_party_analytics WHERE date>=?${netClause}`).bind(...bind).all<any>()).results;
+  const reported = (await env.DB.prepare(`SELECT network, date, impressions, clicks, revenue_usd, currency, source, imported_at FROM revenue_reports WHERE date>=?${netClause}`).bind(...bind).all<any>()).results;
+  const firstParty = (await env.DB.prepare(`SELECT network, date, sessions, ad_requests, impressions, clicks, source, imported_at FROM first_party_analytics WHERE date>=?${netClause}`).bind(...bind).all<any>()).results;
   const key = (r: any) => `${r.network}\u0000${r.date}`;
   const repMap = new Map(reported.map(r => [key(r), r])), fpMap = new Map(firstParty.map(r => [key(r), r]));
   const keys = [...new Set([...repMap.keys(), ...fpMap.keys()])].sort().reverse();
@@ -68,15 +68,16 @@ export async function reconcile(env: Env, opts: { network?: string; days?: numbe
     const estimatedExposureUsd = c.status === 'under_reported' && missingImpressions != null && observedEcpm != null
       ? +(missingImpressions * observedEcpm / 1000).toFixed(2) : null;
     return { network, date,
-      reported: rep ? { impressions: rep.impressions, clicks: rep.clicks, revenue_usd: rep.revenue_usd, currency: rep.currency, source: rep.source } : null,
-      first_party: fp ? { sessions: fp.sessions, ad_requests: fp.ad_requests, impressions: fp.impressions, clicks: fp.clicks, source: fp.source } : null,
+      reported: rep ? { impressions: rep.impressions, clicks: rep.clicks, revenue_usd: rep.revenue_usd, currency: rep.currency, source: rep.source, imported_at: rep.imported_at } : null,
+      first_party: fp ? { sessions: fp.sessions, ad_requests: fp.ad_requests, impressions: fp.impressions, clicks: fp.clicks, source: fp.source, imported_at: fp.imported_at } : null,
       ...c, missing_impressions: missingImpressions, observed_ecpm_usd: observedEcpm,
       estimated_revenue_exposure_usd: estimatedExposureUsd,
       estimate_basis: estimatedExposureUsd == null ? null : 'first-party impressions minus provider impressions, multiplied by same-day provider-reported USD revenue per 1,000 provider impressions',
       estimate_block_reason: estimatedExposureUsd == null ? (rep && rep.currency !== 'USD' ? 'Provider revenue is not denominated in USD; no USD exposure estimate is produced without a documented FX conversion.' : 'Comparable first-party impressions and a valid USD provider revenue basis are required.') : null,
       evidence_receipt: {
         receipt_id: `${network}:${date}`, date, network,
-        provider_source: rep?.source ?? null, first_party_source: fp?.source ?? null,
+        provider_source: rep?.source ?? null, provider_imported_at: rep?.imported_at ?? null,
+        first_party_source: fp?.source ?? null, first_party_imported_at: fp?.imported_at ?? null,
         provider_impressions: rep?.impressions ?? null, first_party_impressions: fp?.impressions ?? null,
         provider_revenue_usd: rep?.revenue_usd ?? null, currency: rep?.currency ?? null,
         missing_impressions: missingImpressions, observed_ecpm_usd: observedEcpm,
