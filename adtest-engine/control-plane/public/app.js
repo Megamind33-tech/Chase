@@ -65,7 +65,7 @@ const V = {
         </form>
         <p class="muted">For account creation, configure the browser runner with CHASE_TEST_EMAIL_DOMAIN, CHASE_INBOX_API_URL, CHASE_INBOX_API_TOKEN and CHASE_VAULT_KEY. The inbox domain must be yours.</p>
       </div><br>
-      <div class="card"><h3>Autonomous run history</h3>${table(recent, [['Created','created_at'],['Run ID','id'],['Status',0,x=>esc(x.status)],['Runner','runner_id'],['Duration',0,x=>x.duration_ms ? n(x.duration_ms)+' ms' : '—'],['Evidence',0,x=>x.status==='queued'||x.status==='leased'||x.status==='running'?'—':`<a href="/api/autonomous/runs/${encodeURIComponent(x.id)}/report" target="_blank">JSON evidence</a>${x.artifact_count>1 ? ` · <a href="/api/autonomous/runs/${encodeURIComponent(x.id)}/artifacts/final.png" target="_blank">Screenshot</a>` : ''}`],['Artifacts','artifact_count'],['',0,x=>['queued','leased','running'].includes(x.status.replace(/ /g,'_'))?`<button class="sm ghost" data-autonomous-stop="${esc(x.id)}">Stop</button>`: '']])}</div>`;
+      <div class="card"><h3>Autonomous run history <button class="sm ghost" data-autonomous-refresh>Refresh</button></h3>${table(recent, [['Created','created_at'],['Run ID','id'],['Status',0,x=>esc(x.status)],['Runner','runner_id'],['Duration',0,x=>x.duration_ms ? n(x.duration_ms)+' ms' : '—'],['Evidence',0,x=>x.status==='queued'||x.status==='leased'||x.status==='running'?'—':`<a href="/api/autonomous/runs/${encodeURIComponent(x.id)}/report" target="_blank">JSON evidence</a>${x.artifact_count>1 ? ` · <a href="/api/autonomous/runs/${encodeURIComponent(x.id)}/artifacts/final.png" target="_blank">Screenshot</a>` : ''}`],['Artifacts','artifact_count'],['',0,x=>['queued','leased','running'].includes(x.status.replace(/ /g,'_'))?`<button class="sm ghost" data-autonomous-stop="${esc(x.id)}">Stop</button>`: '']])}</div>`;
   },
   async 'Browser testing'() { const r = (await api('/runs')).filter(x => x.mode === 'browser');
     return `<div class="card"><h3>Browser runs (k6 browser / Chromium)</h3>${table(r, [['Campaign', 'campaign'], ['Status', 0, st], ['Pages OK', 'page_ok'], ['Ad slots rendered', 'ad_containers_rendered'], ['LCP p90', 0, x => x.lcp_p90_ms ? Math.round(x.lcp_p90_ms) + ' ms' : '—'], ['When', 0, x => x.created_at.slice(0, 16).replace('T', ' ')]])}</div>`; },
@@ -231,7 +231,7 @@ document.addEventListener('click', async e => {
     try { const r = await api('/campaigns/bulk-action', { method: 'POST', body: { action: t.campbulk } }); alert(JSON.stringify(r, null, 2)); render(); } catch (err) { alert(err.message); } return; }
   try { if (t.run) { const r = await api(`/campaigns/${t.run}/run`, { method: 'POST' }); alert(`Run ${r.status}${r.reason ? ': ' + r.reason : ''} (est. ${usd(r.estimate_usd)})`); }
     if (t.stop) await api(`/runs/${t.stop}/stop`, { method: 'POST' });
-    if (t.autonomousStop) await api(`/autonomous/runs/${t.autonomousStop}/stop`, { method: 'POST' });
+    if (t.autonomousStop) await api(`/autonomous/runs/${t.autonomousStop}/stop`, { method: 'POST' });\n    if (t.autonomousRefresh) render();
     if (t.verify) alert((await api(`/targets/${encodeURIComponent(t.verify)}/verify`, { method: 'POST' })).verified ? 'Verified' : 'Verification failed');
     if (t.sync) alert(JSON.stringify(await api(`/integrations/${t.sync}/sync`, { method: 'POST' })));
     if (t.csv) { const csv = prompt('Paste CSV: date,impressions,clicks,revenue_usd'); if (csv) alert(JSON.stringify(await api(`/integrations/${t.csv}/import-csv`, { method: 'POST', body: csv }))); }
@@ -241,5 +241,5 @@ document.addEventListener('click', async e => {
     if (t.slhops) sessionStorage.slcheck = t.slhops;
     if (t.slaccept) await api(`/smartlinks/${t.slaccept}/accept-destination`, { method: 'POST' });
     if (t.resolve) await api(`/alerts/${t.resolve}/resolve`, { method: 'POST' });
-    if (t.run || t.stop || t.autonomousStop || t.verify || t.sync || t.csv || t.slcheck || t.sltoggle || t.slhops || t.slaccept || t.resolve) render(); } catch (err) { alert(err.message); } });
+    if (t.run || t.stop || t.autonomousStop || t.autonomousRefresh || t.verify || t.sync || t.csv || t.slcheck || t.sltoggle || t.slhops || t.slaccept || t.resolve) render(); } catch (err) { alert(err.message); } });
 api('/overview').then(() => { show(true); render(); }).catch(() => show(false));
