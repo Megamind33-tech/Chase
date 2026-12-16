@@ -1,6 +1,7 @@
 import { ADAPTERS, parseCsv } from './adapters/registry';
 import { encryptJson, decryptJson } from './secrets';
 import { probeRunnerApi, probeAdminApi } from './smartlinks/probes';
+import { reconcile, parseFirstPartyCsv } from './reconcile';
 import { smartlinkApi, checkLink, scheduleDue, reportingDiscrepancies } from './smartlinks/routes';
 export { RunCoordinator } from './coordinator';
 
@@ -241,6 +242,16 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if ((m = /^\/api\/integrations\/(\w+)\/history$/.exec(p)))
     return json((await env.DB.prepare('SELECT * FROM integration_syncs WHERE network=? ORDER BY id DESC LIMIT 50').bind(m[1]).all()).results);
+  if (p === '/api/reconciliation') { const u = new URL(req.url); return json(await reconcile(env, { network: u.searchParams.get('network') ?? undefined, days: +(u.searchParams.get('days') ?? 30) })); }
+  if (p === '/api/firstparty' && M === 'GET') return json((await env.DB.prepare('SELECT * FROM first_party_analytics ORDER BY date DESC LIMIT 400').all()).results);
+  if ((m = /^\/api\/firstparty\/(\w+)\/import-csv$/.exec(p)) && M === 'POST') {
+    const net = m[1];
+    try { const rows = parseFirstPartyCsv(await req.text());
+      if (rows.length) await env.DB.batch(rows.map(r => env.DB.prepare('INSERT OR REPLACE INTO first_party_analytics (network,date,sessions,ad_requests,clicks,source,imported_at) VALUES (?,?,?,?,?,?,?)')
+        .bind(net, r.date, r.sessions, r.ad_requests, r.clicks, 'csv_import', now())));
+      return json({ imported: rows.length }); }
+    catch (e: any) { return json({ error: e.message }, 400); }
+  }
   if (p === '/api/revenue') return json((await env.DB.prepare('SELECT * FROM revenue_reports ORDER BY date DESC LIMIT 400').all()).results);
   if (p === '/api/costs') {
     const daily = await env.DB.prepare(`SELECT date, SUM(amount_usd) usd FROM costs GROUP BY date ORDER BY date DESC LIMIT 60`).all();
