@@ -20,14 +20,13 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
   // A unique visit always receives an applied generated profile; otherwise the injector toggle
   // controls application and the generated profile is reused for repeatability.
   if (experiment.unique_fingerprint_per_visit && !experiment.fingerprint_injector_enabled) throw new Error('Unique fingerprint per visit requires Fingerprint Injector to be ON');
-  const profileApplicationSupported = configName.startsWith('desktop-chromium');
-  const applyGenerated = experiment.fingerprint_injector_enabled && profileApplicationSupported;
+  const applyGenerated = experiment.fingerprint_injector_enabled;
   const browserType = browserEngineFor(configName) === 'webkit' ? webkit : chromium;
   let generatedProfile = null;
   if (applyGenerated && experiment.unique_fingerprint_per_visit) {
-    generatedProfile = generateUniqueFingerprintProfile(seenProfileIds);
+    generatedProfile = generateUniqueFingerprintProfile(seenProfileIds, configName);
   } else if (applyGenerated) {
-    if (!sharedProfiles.has(configName)) sharedProfiles.set(configName, generateFingerprintProfile());
+    if (!sharedProfiles.has(configName)) sharedProfiles.set(configName, generateFingerprintProfile(configName));
     generatedProfile = sharedProfiles.get(configName);
   }
   const options = { ...contextOptions(configName), ...(generatedProfile?.options ?? {}) };
@@ -61,13 +60,15 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
       observed_only_fields: generatedProfile.observedOnlyFields,
       checks: {
         userAgent: capabilities.user_agent === generatedProfile.options.userAgent,
-        viewportWidth: capabilities.viewport?.width === generatedProfile.options.viewport.width,
-        viewportHeight: capabilities.viewport?.height === generatedProfile.options.viewport.height,
-        deviceScaleFactor: capabilities.viewport?.dpr === generatedProfile.options.deviceScaleFactor,
+        ...(generatedProfile.appliedFields.includes('viewport.width') ? {
+          viewportWidth: capabilities.viewport?.width === generatedProfile.options.viewport.width,
+          viewportHeight: capabilities.viewport?.height === generatedProfile.options.viewport.height,
+          deviceScaleFactor: capabilities.viewport?.dpr === generatedProfile.options.deviceScaleFactor,
+        } : {}),
         locale: String(capabilities.locale ?? '').toLowerCase() === generatedProfile.options.locale.toLowerCase(),
         automationVisible: capabilities.webdriver === true,
       },
-    } : { applied: false, reason: !experiment.fingerprint_injector_enabled ? 'Fingerprint Injector is OFF; baseline browser configuration retained.' : 'Generated profile application is currently supported only for desktop Chromium; this browser uses its native Playwright device configuration.' };
+    } : { applied: false, reason: 'Fingerprint Injector is OFF; baseline browser configuration retained.' };
     for (const s of P.steps) { await page.getByText(s, { exact: true }).first().click(); ev('click', { text: s }); await page.waitForLoadState('load'); }
     const link = page.getByText(P.cta, { exact: true }).first();
     selected = { text: P.cta, href: await link.getAttribute('href') }; ev('selected_link', selected);
