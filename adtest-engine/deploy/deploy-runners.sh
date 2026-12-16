@@ -30,7 +30,7 @@ deploy_one() {
     if [ -n "${!name:-}" ]; then secrets+=("$name=${!name}"); fi
   done
   fly secrets set "${secrets[@]}" -a "$app" >/dev/null
-  fly deploy "$context" -a "$app" -c "$cfg" --dockerfile "$df" --region "$region" --env RUNNER_REGION="$region" --env ADTEST_K6_MITM="$K6_MITM" --now
+  fly deploy "$context" -a "$app" -c "$cfg" --dockerfile "$df" --regions "$region" --env RUNNER_REGION="$region" --env ADTEST_K6_MITM="$K6_MITM" --now
 }
 
 for region in $REGIONS; do
