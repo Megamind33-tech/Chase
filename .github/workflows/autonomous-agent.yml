@@ -1,0 +1,33 @@
+name: Autonomous authorised agent checks
+# Unit and syntax checks for the Mode A runner.
+on:
+  pull_request:
+    paths:
+      - "adtest-engine/browser-probe/autonomous/**"
+      - "adtest-engine/browser-probe/package.json"
+      - ".github/workflows/autonomous-agent.yml"
+  push:
+    branches:
+      - "codex/autonomous-authorised-agent-mode-a"
+    paths:
+      - "adtest-engine/browser-probe/autonomous/**"
+      - "adtest-engine/browser-probe/package.json"
+      - ".github/workflows/autonomous-agent.yml"
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adtest-engine/browser-probe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: adtest-engine/browser-probe/package-lock.json
+      - run: npm ci
+      - run: npm run autonomous:test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run autonomous:e2e
+      - run: node --check autonomous/agent.mjs && node --check autonomous/scope.mjs && node --check autonomous/identity-factory.mjs && node --check autonomous/inbox-client.mjs
