@@ -12,13 +12,13 @@ The generated profile is currently supported for desktop Chromium and is applied
 
 The runner records the generated profile ID, requested values, browser-measured values, and a per-field pass/fail result.
 
-## Browser matrix and honest support boundaries
+## Browser matrix and applied profile fields
 
-- Desktop Chromium configurations: generated profile options are applied and independently measured.
-- Pixel 7: native Playwright Android/Chromium device emulation is preserved; a generated desktop profile is never applied over it.
-- iPhone 14: runs on Playwright WebKit to test the Safari engine with the iPhone device descriptor; a generated desktop profile is never applied over it.
+- Desktop Chromium: generated Chrome/Linux profile applies user agent, locale, viewport and device scale factor.
+- Pixel 7: generated Chrome/Android profile applies Android user agent and locale while preserving the Playwright Pixel 7 viewport, DPR, touch and isMobile settings.
+- iPhone 14: generated Safari/iOS profile applies iOS user agent and locale in WebKit while preserving the Playwright iPhone 14 viewport, DPR, touch and isMobile settings.
 
-Generated-profile application on Android and iOS is not claimed as complete. The run output records this as unsupported rather than silently reporting success. Unique-visit mode still creates isolated contexts for those device journeys.
+Each configuration is measured in its actual browser engine. The report records the exact applied fields and checks them against live page measurements. Mobile screen geometry remains device-emulation controlled; the generated mobile profile does not overwrite it.
 
 ## What is measured but not forged
 
