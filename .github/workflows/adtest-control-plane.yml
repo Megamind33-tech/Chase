@@ -1,0 +1,34 @@
+name: AdTest control-plane CI
+
+on:
+  pull_request:
+    paths:
+      - "adtest-engine/control-plane/**"
+      - ".github/workflows/adtest-control-plane.yml"
+  push:
+    branches:
+      - "claude/adtest-engine-platform-y0r8e9"
+    paths:
+      - "adtest-engine/control-plane/**"
+      - ".github/workflows/adtest-control-plane.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  typecheck-and-migrations:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: adtest-engine/control-plane
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: adtest-engine/control-plane/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Apply D1 migrations to local database
+        run: npm run db:migrate:local
