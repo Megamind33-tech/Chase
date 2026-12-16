@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import path from 'node:path';
 import { PROFILES, SITE, CAMPAIGN } from './profiles.mjs';
 import { BROWSER_MATRIX, CAPABILITY_PROBE, contextOptions } from './capabilities.mjs';
+import { generateFingerprintProfile, generateUniqueFingerprintProfile, loadCaseStudySettings } from './fingerprint-runtime.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const OUT = path.join(here, 'out'); fs.mkdirSync(OUT, { recursive: true });
@@ -14,9 +15,26 @@ const STORE = path.join(here, '..', 'storage', `social-${Date.now()}`);   // uni
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const AD = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|google-analytics\.com|googletagmanager\.com|facebook\.net|adnxs\.com|taboola\.com|outbrain\.com|monetag\.com|propellerads\.com|ezoic\.net)$/;
 
-async function runJourney(profile, configName, runIndex) {
+async function runJourney(profile, configName, runIndex, experiment, sharedProfiles, seenProfileIds) {
   const P = PROFILES[profile];
-  const ctx = await chromium.launchPersistentContext(path.join(STORE, `${profile}-${configName}`), { headless: true, ...contextOptions(configName) });
+  // A unique visit always receives an applied generated profile; otherwise the injector toggle
+  // controls application and the generated profile is reused for repeatability.
+  const applyGenerated = experiment.fingerprint_injector_enabled || experiment.unique_fingerprint_per_visit;
+  let generatedProfile = null;
+  if (applyGenerated && experiment.unique_fingerprint_per_visit) {
+    generatedProfile = generateUniqueFingerprintProfile(seenProfileIds);
+  } else if (applyGenerated) {
+    if (!sharedProfiles.has(configName)) sharedProfiles.set(configName, generateFingerprintProfile());
+    generatedProfile = sharedProfiles.get(configName);
+  }
+  const options = { ...contextOptions(configName), ...(generatedProfile?.options ?? {}) };
+  let ctx, browserInstance = null;
+  if (experiment.unique_fingerprint_per_visit) {
+    browserInstance = await chromium.launch({ headless: true });
+    ctx = await browserInstance.newContext(options); // fresh, isolated storage for this visit
+  } else {
+    ctx = await chromium.launchPersistentContext(path.join(STORE, `${profile}-${configName}`), { headless: true, ...options });
+  }
   const events = []; const ev = (type, data = {}) => events.push({ t: Date.now(), type, ...data });
   const blocked = [];
   await ctx.route(u => AD.test(new URL(u).hostname), r => { blocked.push(new URL(r.request().url()).hostname); return r.fulfill({ status: 204, body: '' }); });
@@ -50,7 +68,10 @@ async function runJourney(profile, configName, runIndex) {
   const cookiesAfter = await ctx.cookies();
   const params = landed ? Object.fromEntries([...new URL(landed).searchParams].filter(([k]) => k.startsWith('utm_'))) : {};
   const result = {
-    profile, label: P.label, browser_config: configName, config: BROWSER_MATRIX[configName], run: runIndex, labelled: 'SIMULATED', start: SITE + P.path, selected_link: selected,
+    profile, label: P.label, browser_config: configName, config: BROWSER_MATRIX[configName], run: runIndex, labelled: 'SIMULATED',
+    experiment_settings: { fingerprint_injector_enabled: !!experiment.fingerprint_injector_enabled, unique_fingerprint_per_visit: !!experiment.unique_fingerprint_per_visit, settings_source: experiment.settings_source },
+    fingerprint_profile_id: generatedProfile?.id ?? null, fingerprint_profile_applied: !!generatedProfile,
+    isolated_context: !!experiment.unique_fingerprint_per_visit, start: SITE + P.path, selected_link: selected,
     chain, final_url: landed, final_status: finalNav?.status ?? null, landing_title: landingTitle, campaign_params: params,
     navigation_ok: !error && !!landed,
     redirect_ok: chain.length >= 2 && chain.filter(h => h.status >= 300 && h.status < 400).every(h => h.location) && chain.every(h => h.status < 400),
@@ -63,6 +84,7 @@ async function runJourney(profile, configName, runIndex) {
     blocked_ad_requests: blocked, capabilities: typeof capabilities !== 'undefined' ? capabilities : null, webdriver_visible: (typeof capabilities !== 'undefined' && capabilities) ? capabilities.webdriver === true : null, events, error,
   };
   await ctx.close();
+  if (browserInstance) await browserInstance.close();
   return result;
 }
 
@@ -80,7 +102,7 @@ function summarise(rs) {
       webgl: a[0].capabilities?.webgl?.available ?? null, canvas: a[0].capabilities?.canvas?.available ?? null, audio: a[0].capabilities?.audio?.available ?? null,
       measured_locale: a[0].capabilities?.locale ?? null, measured_timezone: a[0].capabilities?.timezone ?? null, labelled_automation_pct: pct(a, r => r.webdriver_visible === true) };
   });
-  return { labelled: 'SIMULATED JOURNEYS — controlled AdTest fixtures, not real platform traffic', generated_at: new Date().toISOString(), campaign: CAMPAIGN, rows };
+  return { labelled: 'SIMULATED JOURNEYS — controlled AdTest fixtures, not real platform traffic', generated_at: new Date().toISOString(), campaign: CAMPAIGN, experiment_settings: rs[0]?.experiment_settings ?? null, rows };
 }
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 function html(sum, rs) {
@@ -96,9 +118,12 @@ async function main() {
   const servers = [spawn('node', [path.join(here, '..', 'test', 'fixture-site.mjs')], { stdio: 'ignore' }), spawn('node', [path.join(here, 'fixtures.mjs')], { stdio: 'ignore' })];
   await sleep(1200);
   const rs = [];
+  const experiment = await loadCaseStudySettings();
+  const sharedProfiles = new Map(), seenProfileIds = new Set();
+  console.log('Browser case-study settings:', JSON.stringify(experiment));
   try {
     for (const p of Object.keys(PROFILES)) for (const cfg of Object.keys(BROWSER_MATRIX)) for (const run of [1, 2]) {
-      const r = await runJourney(p, cfg, run); rs.push(r);
+      const r = await runJourney(p, cfg, run, experiment, sharedProfiles, seenProfileIds); rs.push(r);
       console.log(`${p}/${cfg} run${run}: nav=${r.navigation_ok} chain=[${r.chain.map(h => h.status).join(',')}] ${r.latency_ms}ms attr=${r.attribution_ok} webgl=${r.capabilities?.webgl?.available} webdriver=${r.capabilities?.webdriver} tz=${r.capabilities?.timezone}`);
     }
   } finally { servers.forEach(s => s.kill()); }
