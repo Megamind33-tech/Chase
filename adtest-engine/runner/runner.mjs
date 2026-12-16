@@ -13,6 +13,37 @@ const here = path.dirname(new URL(import.meta.url).pathname);
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// Proxy rotation
+const PROXY_FILE = process.env.PROXY_LIST_FILE || path.join(here, 'proxies.txt');
+const PROXY_MAX_RETRIES = 3;
+function loadProxies() {
+  if (!fs.existsSync(PROXY_FILE)) return [];
+  const lines = fs.readFileSync(PROXY_FILE, 'utf8').split('\n')
+    .map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  // Fisher-Yates shuffle
+  for (let i = lines.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [lines[i], lines[j]] = [lines[j], lines[i]];
+  }
+  return lines;
+}
+let proxies = loadProxies();
+let proxyIndex = 0;
+const badProxies = new Set();
+function pickProxy() {
+  if (!proxies.length) return null;
+  for (let i = 0; i < proxies.length; i++) {
+    const p = proxies[(proxyIndex + i) % proxies.length];
+    if (!badProxies.has(p)) { proxyIndex = (proxyIndex + i + 1) % proxies.length; return p; }
+  }
+  // All exhausted — reset bad list and start fresh
+  log(`proxy rotation: all ${proxies.length} proxies marked bad, resetting`);
+  badProxies.clear(); proxyIndex = 0;
+  return proxies[0] || null;
+}
+if (proxies.length) log(`proxy rotation: loaded ${proxies.length} proxies from ${PROXY_FILE}`);
+else log('proxy rotation: disabled (no proxy list found)');
+
 async function cp(p, body) {
   const r = await fetch(CP + p, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(`${p} ${r.status} ${await r.text()}`); return r.json();
@@ -63,7 +94,7 @@ async function stopK6Mitm(proxy) {
   });
 }
 
-async function runJob(job) {
+async function runJob(job, outboundProxy = null) {
   const target = new URL(job.target_url);
   if (target.protocol !== 'https:' && !ALLOW_HTTP) throw new Error('non-https target refused');
   if (target.username || target.password) throw new Error('target URL credentials are not allowed');
@@ -73,6 +104,16 @@ async function runJob(job) {
   const t0 = Date.now(); let stopReason = null;
   const proxy = K6_MITM_ENABLED ? await startK6Mitm(dir) : null;
   const k6Env = { ...process.env, ADTEST_JOB: JSON.stringify(job) };
+  // Apply outbound proxy (rotation)
+  if (outboundProxy && !proxy) {
+    k6Env.HTTP_PROXY = outboundProxy;
+    k6Env.HTTPS_PROXY = outboundProxy;
+    if (job.mode === 'browser') {
+      const baseArgs = process.env.K6_BROWSER_ARGS || 'no-sandbox,disable-dev-shm-usage,disable-blink-features=AutomationControlled';
+      k6Env.K6_BROWSER_ARGS = `${baseArgs},proxy-server=${outboundProxy}`;
+    }
+    log(`using outbound proxy: ${outboundProxy}`);
+  }
   if (proxy) {
     const proxyUrl = `http://127.0.0.1:${proxy.port}`;
     const collectorHost = (() => { try { return new URL(job.collector).hostname; } catch { return ''; } })();
@@ -134,8 +175,20 @@ async function main() {
     try { ({ job } = await cp('/api/runner/lease', { runnerId: ID, region: REGION })); } catch (e) { log('lease error', e.message); }
     if (job) {
       log(`job ${job.runId} ${job.mode} ${job.visits_target} visits @ ${job.vus} VUs → ${job.target_url}`);
-      let result;
-      try { result = await runJob(job); } catch (e) { result = { status: 'failed', stop_reason: e.message, metrics: {} }; log('job failed:', e.message); }
+      let result; let usedProxy = null;
+      for (let attempt = 0; attempt <= PROXY_MAX_RETRIES; attempt++) {
+        usedProxy = pickProxy();
+        try {
+          result = await runJob(job, usedProxy);
+        } catch (e) {
+          result = { status: 'failed', stop_reason: e.message, metrics: {} };
+          log('job failed:', e.message);
+        }
+        // If visits > 0, proxy worked; if 0 visits and proxy was used, mark bad and retry
+        if (result.metrics?.visits > 0 || !usedProxy || attempt >= PROXY_MAX_RETRIES) break;
+        log(`proxy ${usedProxy} yielded 0 visits (attempt ${attempt + 1}/${PROXY_MAX_RETRIES}), marking bad and retrying`);
+        badProxies.add(usedProxy);
+      }
       const r = await cp('/api/runner/complete', { runId: job.runId, runnerId: ID, region: REGION, ...result });
       log(`job ${job.runId} ${result.status} visits=${result.metrics.visits ?? 0} cost=$${r.cost_usd}`);
       if (ONCE) return;
