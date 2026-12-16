@@ -1,60 +1,108 @@
-// Runtime profile generation/application for the controlled AdTest browser fixture.
-// This deliberately uses supported Playwright context options only. It does not override
-// navigator.webdriver, canvas, WebGL, plugins, or other anti-detection surfaces.
+// Compatibility-profile generation and application for controlled, labelled AdTest fixtures.
+// Only documented Playwright context options are applied. Automation and browser APIs remain visible.
 import { createHash } from 'node:crypto';
 import { FingerprintGenerator } from 'fingerprint-generator';
 
-export function generateFingerprintProfile() {
+const PROFILE_TARGETS = {
+  'desktop-chromium-en-US': { browser: 'chrome', operatingSystem: 'linux', device: 'desktop', locale: 'en-US', applyGeneratedScreen: true },
+  'desktop-chromium-de-DE': { browser: 'chrome', operatingSystem: 'linux', device: 'desktop', locale: 'de-DE', applyGeneratedScreen: true },
+  'mobile-pixel7-en-GB': { browser: 'chrome', operatingSystem: 'android', device: 'mobile', locale: 'en-GB', applyGeneratedScreen: false },
+  'mobile-iphone14-ja-JP': { browser: 'safari', operatingSystem: 'ios', device: 'mobile', locale: 'ja-JP', applyGeneratedScreen: false },
+};
+
+export function generateFingerprintProfile(configName = 'desktop-chromium-en-US') {
+  const target = PROFILE_TARGETS[configName];
+  if (!target) throw new Error(`No generated compatibility profile target for ${configName}`);
   const generator = new FingerprintGenerator({
-    browsers: ['chrome'],
-    operatingSystems: ['linux'],
-    devices: ['desktop'],
+    browsers: [target.browser],
+    operatingSystems: [target.operatingSystem],
+    devices: [target.device],
+    locales: [target.locale],
   });
   const { fingerprint } = generator.getFingerprint();
   const nav = fingerprint.navigator ?? {};
   const screen = fingerprint.screen ?? {};
-  if (!nav.userAgent || !screen.width || !screen.height) {
-    throw new Error('Fingerprint Generator did not return the required Chromium profile fields');
-  }
+  if (!nav.userAgent) throw new Error('Fingerprint Generator did not return a usable user agent');
 
+  // Mobile device descriptors retain their exact viewport, DPR, touch and isMobile settings.
+  // Generated mobile profiles contribute a matching browser/OS user agent and locale only.
   const options = {
     userAgent: nav.userAgent,
-    viewport: { width: screen.width, height: screen.height },
-    deviceScaleFactor: screen.devicePixelRatio || 1,
-    locale: nav.languages?.[0] || 'en-US',
+    locale: target.locale,
   };
-  const id = createHash('sha256').update(JSON.stringify(options)).digest('hex').slice(0, 16);
+  const appliedFields = ['userAgent', 'locale'];
+  if (target.applyGeneratedScreen) {
+    if (!Number(screen.width) || !Number(screen.height)) {
+      throw new Error('Fingerprint Generator did not return a usable desktop screen profile');
+    }
+    options.viewport = { width: Number(screen.width), height: Number(screen.height) };
+    options.deviceScaleFactor = Number(screen.devicePixelRatio) || 1;
+    appliedFields.push('viewport.width', 'viewport.height', 'deviceScaleFactor');
+  }
+  const id = createHash('sha256').update(JSON.stringify({ configName, options })).digest('hex').slice(0, 16);
   return {
     id,
+    configName,
     options,
     summary: {
+      browser: target.browser,
+      operatingSystem: target.operatingSystem,
+      device: target.device,
       userAgent: options.userAgent,
-      viewport: options.viewport,
-      deviceScaleFactor: options.deviceScaleFactor,
       locale: options.locale,
+      viewportApplied: target.applyGeneratedScreen ? options.viewport : null,
+      deviceScaleFactorApplied: target.applyGeneratedScreen ? options.deviceScaleFactor : null,
+      generatedScreen: screen.width && screen.height ? {
+        width: Number(screen.width), height: Number(screen.height),
+        devicePixelRatio: Number(screen.devicePixelRatio) || 1,
+      } : null,
+      languages: nav.languages ?? [],
       platform: nav.platform ?? null,
+      hardwareConcurrency: nav.hardwareConcurrency ?? null,
+      deviceMemory: nav.deviceMemory ?? null,
     },
+    appliedFields,
+    observedOnlyFields: ['platform', 'hardwareConcurrency', 'deviceMemory', 'canvas', 'WebGL', 'audio', 'plugins'],
   };
 }
 
-export function generateUniqueFingerprintProfile(seen = new Set()) {
-  for (let attempt = 0; attempt < 12; attempt++) {
-    const profile = generateFingerprintProfile();
+export function generateUniqueFingerprintProfile(seen = new Set(), configName = 'desktop-chromium-en-US') {
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const profile = generateFingerprintProfile(configName);
     if (!seen.has(profile.id)) {
       seen.add(profile.id);
       return profile;
     }
   }
-  throw new Error('Could not generate a distinct browser profile after 12 attempts');
+  throw new Error(`Could not generate a distinct ${configName} profile after 24 attempts`);
 }
 
 export async function loadCaseStudySettings() {
+  // Explicit local A/B override: used only by social:compare against repository-owned fixtures.
+  if (process.env.ADTEST_SETTINGS_OVERRIDE === '1') {
+    const fingerprintInjector = process.env.ADTEST_FINGERPRINT_INJECTOR === '1';
+    const uniquePerVisit = process.env.ADTEST_UNIQUE_FINGERPRINT_PER_VISIT === '1';
+    if (uniquePerVisit && !fingerprintInjector) {
+      throw new Error('Unique fingerprint per visit requires Fingerprint Injector to be ON');
+    }
+    return {
+      fingerprint_injector_enabled: fingerprintInjector,
+      unique_fingerprint_per_visit: uniquePerVisit,
+      settings_source: 'explicit-local-comparison-override',
+    };
+  }
+
   const base = process.env.CONTROL_PLANE_URL;
   const token = process.env.RUNNER_TOKEN;
   if (!base || !token) {
+    const fingerprintInjector = process.env.ADTEST_FINGERPRINT_INJECTOR === '1';
+    const uniquePerVisit = process.env.ADTEST_UNIQUE_FINGERPRINT_PER_VISIT === '1';
+    if (uniquePerVisit && !fingerprintInjector) {
+      throw new Error('Unique fingerprint per visit requires Fingerprint Injector to be ON');
+    }
     return {
-      fingerprint_injector_enabled: process.env.ADTEST_FINGERPRINT_INJECTOR === '1',
-      unique_fingerprint_per_visit: process.env.ADTEST_UNIQUE_FINGERPRINT_PER_VISIT === '1',
+      fingerprint_injector_enabled: fingerprintInjector,
+      unique_fingerprint_per_visit: uniquePerVisit,
       settings_source: 'environment-defaults',
     };
   }
@@ -62,5 +110,9 @@ export async function loadCaseStudySettings() {
     headers: { authorization: `Bearer ${token}` },
   });
   if (!response.ok) throw new Error(`Could not load persisted browser settings: HTTP ${response.status}`);
-  return { ...(await response.json()), settings_source: 'control-plane' };
+  const settings = await response.json();
+  if (settings.unique_fingerprint_per_visit && !settings.fingerprint_injector_enabled) {
+    throw new Error('Control-plane settings invalid: unique fingerprint per visit requires Fingerprint Injector');
+  }
+  return { ...settings, settings_source: 'control-plane' };
 }

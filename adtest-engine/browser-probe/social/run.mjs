@@ -2,15 +2,15 @@
 // Social-origin browser simulation. Playwright persistent contexts (desktop + mobile), two runs per
 // profile so session continuity is measured. Every navigation is recorded; the smartlink chain and
 // UTM parameters are checked on arrival; ad and tracking hosts are answered locally with 204.
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import path from 'node:path';
 import { PROFILES, SITE, CAMPAIGN } from './profiles.mjs';
-import { BROWSER_MATRIX, CAPABILITY_PROBE, contextOptions } from './capabilities.mjs';
+import { BROWSER_MATRIX, CAPABILITY_PROBE, contextOptions, browserEngineFor } from './capabilities.mjs';
 import { generateFingerprintProfile, generateUniqueFingerprintProfile, loadCaseStudySettings } from './fingerprint-runtime.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
-const OUT = path.join(here, 'out'); fs.mkdirSync(OUT, { recursive: true });
+const OUT = process.env.ADTEST_OUTPUT_DIR ? path.resolve(process.env.ADTEST_OUTPUT_DIR) : path.join(here, 'out'); fs.mkdirSync(OUT, { recursive: true });
 const STORE = path.join(here, '..', 'storage', `social-${Date.now()}`);   // unique per invocation; nothing is deleted
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const AD = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|google-analytics\.com|googletagmanager\.com|facebook\.net|adnxs\.com|taboola\.com|outbrain\.com|monetag\.com|propellerads\.com|ezoic\.net)$/;
@@ -21,20 +21,23 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
   // controls application and the generated profile is reused for repeatability.
   if (experiment.unique_fingerprint_per_visit && !experiment.fingerprint_injector_enabled) throw new Error('Unique fingerprint per visit requires Fingerprint Injector to be ON');
   const applyGenerated = experiment.fingerprint_injector_enabled;
+  const browserType = browserEngineFor(configName) === 'webkit' ? webkit : chromium;
   let generatedProfile = null;
   if (applyGenerated && experiment.unique_fingerprint_per_visit) {
-    generatedProfile = generateUniqueFingerprintProfile(seenProfileIds);
+    generatedProfile = configName.startsWith('desktop-')
+      ? generateUniqueFingerprintProfile(seenProfileIds, configName)
+      : generateFingerprintProfile(configName); // mobile profiles preserve device emulation; isolate context without claiming a distinct hardware profile
   } else if (applyGenerated) {
-    if (!sharedProfiles.has(configName)) sharedProfiles.set(configName, generateFingerprintProfile());
+    if (!sharedProfiles.has(configName)) sharedProfiles.set(configName, generateFingerprintProfile(configName));
     generatedProfile = sharedProfiles.get(configName);
   }
   const options = { ...contextOptions(configName), ...(generatedProfile?.options ?? {}) };
   let ctx, browserInstance = null;
   if (experiment.unique_fingerprint_per_visit) {
-    browserInstance = await chromium.launch({ headless: true });
+    browserInstance = await browserType.launch({ headless: true });
     ctx = await browserInstance.newContext(options); // fresh, isolated storage for this visit
   } else {
-    ctx = await chromium.launchPersistentContext(path.join(STORE, `${profile}-${configName}`), { headless: true, ...options });
+    ctx = await browserType.launchPersistentContext(path.join(STORE, `${profile}-${configName}`), { headless: true, ...options });
   }
   const events = []; const ev = (type, data = {}) => events.push({ t: Date.now(), type, ...data });
   const blocked = [];
@@ -52,6 +55,22 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
   try {
     await page.goto(SITE + P.path, { waitUntil: 'load' }); ev('start_page', { url: page.url() });
     var capabilities = await page.evaluate(CAPABILITY_PROBE).catch(e => ({ error: String(e) }));
+    var profileApplication = generatedProfile ? {
+      applied: true,
+      profile_id: generatedProfile.id,
+      supported_fields: generatedProfile.appliedFields,
+      observed_only_fields: generatedProfile.observedOnlyFields,
+      checks: {
+        userAgent: capabilities.user_agent === generatedProfile.options.userAgent,
+        ...(generatedProfile.appliedFields.includes('viewport.width') ? {
+          viewportWidth: capabilities.viewport?.width === generatedProfile.options.viewport.width,
+          viewportHeight: capabilities.viewport?.height === generatedProfile.options.viewport.height,
+          deviceScaleFactor: capabilities.viewport?.dpr === generatedProfile.options.deviceScaleFactor,
+        } : {}),
+        locale: String(capabilities.locale ?? '').toLowerCase() === generatedProfile.options.locale.toLowerCase(),
+        automationVisible: capabilities.webdriver === true,
+      },
+    } : { applied: false, reason: 'Fingerprint Injector is OFF; baseline browser configuration retained.' };
     for (const s of P.steps) { await page.getByText(s, { exact: true }).first().click(); ev('click', { text: s }); await page.waitForLoadState('load'); }
     const link = page.getByText(P.cta, { exact: true }).first();
     selected = { text: P.cta, href: await link.getAttribute('href') }; ev('selected_link', selected);
@@ -69,9 +88,9 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
   const cookiesAfter = await ctx.cookies();
   const params = landed ? Object.fromEntries([...new URL(landed).searchParams].filter(([k]) => k.startsWith('utm_'))) : {};
   const result = {
-    profile, label: P.label, browser_config: configName, config: BROWSER_MATRIX[configName], run: runIndex, labelled: 'SIMULATED',
+    profile, label: P.label, browser_config: configName, browser_engine: browserEngineFor(configName), config: BROWSER_MATRIX[configName], run: runIndex, labelled: 'SIMULATED',
     experiment_settings: { fingerprint_injector_enabled: !!experiment.fingerprint_injector_enabled, unique_fingerprint_per_visit: !!experiment.unique_fingerprint_per_visit, settings_source: experiment.settings_source },
-    fingerprint_profile_id: generatedProfile?.id ?? null, fingerprint_profile: generatedProfile?.summary ?? null, fingerprint_profile_applied: !!generatedProfile,
+    fingerprint_profile_id: generatedProfile?.id ?? null, fingerprint_profile: generatedProfile?.summary ?? null, fingerprint_profile_applied: !!generatedProfile, profile_application: typeof profileApplication !== 'undefined' ? profileApplication : null,
     isolated_context: !!experiment.unique_fingerprint_per_visit, start: SITE + P.path, selected_link: selected,
     chain, final_url: landed, final_status: finalNav?.status ?? null, landing_title: landingTitle, campaign_params: params,
     navigation_ok: !error && !!landed,
@@ -95,11 +114,13 @@ function summarise(rs) {
   const groups = {}; for (const r of rs) (groups[`${r.profile}/${r.browser_config}`] ??= []).push(r);
   const rows = Object.entries(groups).map(([key, a]) => {
     const second = a.filter(r => r.run === 2);
-    return { journey: key, label: a[0].label, runs: a.length, navigation_success_pct: pct(a, r => r.navigation_ok),
+    return { journey: key, label: a[0].label, browser_engine: a[0].browser_engine, runs: a.length, navigation_success_pct: pct(a, r => r.navigation_ok),
       redirect_reliability_pct: pct(a, r => r.redirect_ok), landing_availability_pct: pct(a, r => r.landing_ok),
       avg_latency_ms: avg(a), attribution_preserved_pct: pct(a, r => r.attribution_ok),
       session_continuity_pct: second.length ? pct(second, r => r.session_cookie_at_start) : null,
       browser_errors: a.reduce((s, r) => s + r.browser_errors.length, 0), blocked_ad_requests: a.reduce((s, r) => s + r.blocked_ad_requests.length, 0),
+      profile_application_success_pct: pct(a.filter(r => r.profile_application?.applied), r => Object.values(r.profile_application.checks).every(Boolean)),
+      unique_profile_count: new Set(a.map(r => r.fingerprint_profile_id).filter(Boolean)).size,
       webgl: a[0].capabilities?.webgl?.available ?? null, canvas: a[0].capabilities?.canvas?.available ?? null, audio: a[0].capabilities?.audio?.available ?? null,
       measured_locale: a[0].capabilities?.locale ?? null, measured_timezone: a[0].capabilities?.timezone ?? null, labelled_automation_pct: pct(a, r => r.webdriver_visible === true) };
   });
