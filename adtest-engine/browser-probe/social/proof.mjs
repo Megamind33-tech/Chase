@@ -53,6 +53,9 @@ try {
   const profileA = generateUniqueFingerprintProfile(seen);
   const profileB = generateUniqueFingerprintProfile(seen);
   ok('6. Unique-per-visit generates distinct profile IDs', profileA.id !== profileB.id && seen.size === 2, { first: profileA.id, second: profileB.id });
+  ok('6a. Injector OFF baseline remains different from the generated profile', baseline.user_agent !== profileA.options.userAgent && baseline.webdriver === true, {
+    baseline_user_agent: baseline.user_agent, generated_user_agent: profileA.options.userAgent, webdriver: baseline.webdriver,
+  });
 
   // 5. ON: apply generated profile through supported Playwright options and measure the live page.
   const appliedContext = await browser.newContext({ ...contextOptions('desktop-chromium-en-US'), ...profileA.options });
