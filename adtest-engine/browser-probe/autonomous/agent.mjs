@@ -6,7 +6,7 @@ import { generateTestIdentity,encryptIdentity } from "./identity-factory.mjs";
 import { OwnedDomainInbox } from "./inbox-client.mjs";
 const CAPTCHA = 'iframe[src*="captcha"],iframe[src*="recaptcha"],iframe[src*="hcaptcha"],[class*="captcha"],[id*="captcha"],[data-sitekey]';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-export async function runAutonomous({scope:rawScope,journey,runId,outDir=path.resolve("artifacts",runId)}) {
+export async function runAutonomous({scope:rawScope,journey,runId,outDir=path.resolve("artifacts",runId),shouldStop=async()=>false}) {
   const scope=validateScope(rawScope); validateJourney(journey,scope);
   if(!runId || !/^[a-z0-9_-]{3,80}$/i.test(runId)) throw new Error("runId must be 3..80 safe characters");
   fs.mkdirSync(outDir,{recursive:true});
@@ -32,6 +32,8 @@ export async function runAutonomous({scope:rawScope,journey,runId,outDir=path.re
     });
     for(const [i,s] of journey.steps.entries()) {
       if((Date.now()-started)/1000>scope.limits.max_runtime_seconds) throw new Error("Authorised runtime limit reached");
+      const stop = await shouldStop();
+      if(stop === true || stop?.stop) { evidence.status="stopped"; evidence.stop_reason=stop?.reason ?? "stop requested"; break; }
       const record={index:i+1,action:s.action,started_at:new Date().toISOString()};
       if(await page.locator(CAPTCHA).count().catch(()=>0)>0) {
         record.result="verification_required"; record.note="CAPTCHA detected; no bypass or automated solving attempted.";
