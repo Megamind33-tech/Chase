@@ -47,7 +47,6 @@ const CMP_PROBE = () => {
 export async function probe(url, { out, profileDir, linkId } = {}) {
   const dir = out ?? fs.mkdtempSync(path.join(os.tmpdir(), 'probe-')); fs.mkdirSync(dir, { recursive: true });
   const mitm = await startMitm(dir);
-  const ua = (await (async () => { const b = await chromium.launch(); const v = await b.newPage().then(p => p.evaluate(() => navigator.userAgent)); await b.close(); return v; })()) + ' ' + LABEL;
   // Persistent profile = legitimate session state survives between scheduled probes of this link.
   // Each probe gets an internal bookkeeping ID and a generated compatibility profile.
   // Only documented Playwright options are applied; automation remains labelled and detectable.
