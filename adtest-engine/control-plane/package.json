@@ -6,7 +6,8 @@
     "typecheck": "tsc -p .",
     "db:migrate:local": "wrangler d1 migrations apply adtest --local",
     "db:migrate": "wrangler d1 migrations apply adtest --remote",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test:financial": "node test/financial-impact-acceptance.mjs"
   },
   "license": "AGPL-3.0-only",
   "devDependencies": {
