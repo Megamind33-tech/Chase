@@ -223,12 +223,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       const m = body.metrics ?? {};
       const cost = runCost(env, run.mode, m.visits ?? 0, m.elapsed_s ?? 0);
       const key = `reports/${run.id}.json`;
+      const harKey = body.network_har ? `reports/${run.id}.network.har` : null;
       await env.REPORTS.put(key, JSON.stringify(body), { httpMetadata: { contentType: 'application/json' } });
+      if (harKey) await env.REPORTS.put(harKey, JSON.stringify(body.network_har), { httpMetadata: { contentType: 'application/json' } });
       await env.DB.batch([
         env.DB.prepare(`UPDATE runs SET status=?, finished_at=?, visits=?, http_reqs=?, http_failed=?, p95_ms=?, page_ok=?, page_fail=?,
-          ad_containers_rendered=?, ad_request_failures=?, lcp_p90_ms=?, cost_usd=?, report_key=?, stop_reason=COALESCE(?,stop_reason) WHERE id=?`)
+          ad_containers_rendered=?, ad_request_failures=?, lcp_p90_ms=?, cost_usd=?, report_key=?, network_har_key=?, stop_reason=COALESCE(?,stop_reason) WHERE id=?`)
           .bind(body.status, now(), m.visits ?? 0, m.http_reqs ?? 0, m.http_failed ?? 0, m.p95_ms ?? null, m.page_ok ?? 0, m.page_fail ?? 0,
-            m.ad_containers_rendered ?? 0, m.ad_request_failures ?? 0, m.lcp_p90_ms ?? null, cost, key, body.stop_reason ?? null, run.id),
+            m.ad_containers_rendered ?? 0, m.ad_request_failures ?? 0, m.lcp_p90_ms ?? null, cost, key, harKey, body.stop_reason ?? null, run.id),
         env.DB.prepare(`INSERT INTO costs (date, run_id, category, amount_usd) VALUES (?,?,?,?)`).bind(today(), run.id, `runner_${run.mode}`, cost),
       ]);
       return json({ ok: true, cost_usd: cost });
@@ -345,6 +347,12 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     await coord(env).fetch('https://do/stop', { method: 'POST', body: JSON.stringify({ runId: m[1], reason: 'stopped by operator' }) });
     await env.DB.prepare(`UPDATE runs SET status='stopped', stop_reason='stopped by operator', finished_at=? WHERE id=? AND status IN ('queued')`).bind(now(), m[1]).run();
     return json({ ok: true });
+  }
+  if ((m = /^\/api\/runs\/([\w-]+)\/network-har$/.exec(p))) {
+    const run = await env.DB.prepare('SELECT network_har_key FROM runs WHERE id=?').bind(m[1]).first<any>();
+    if (!run?.network_har_key) return json({ error: 'network HAR not available; enable ADTEST_K6_MITM on the runner' }, 404);
+    const o = await env.REPORTS.get(run.network_har_key);
+    return o ? new Response(o.body, { headers: { 'content-type': 'application/json', 'content-disposition': `attachment; filename=\"k6-${m[1]}.har\"` } }) : json({ error: 'network HAR missing' }, 404);
   }
   if ((m = /^\/api\/runs\/([\w-]+)\/report$/.exec(p))) {
     const o = await env.REPORTS.get(`reports/${m[1]}.json`); return o ? new Response(o.body, { headers: { 'content-type': 'application/json' } }) : json({ error: 'no report' }, 404);
