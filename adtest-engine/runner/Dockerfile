@@ -16,7 +16,7 @@ RUN python3 -m venv /opt/uv && /opt/uv/bin/pip install --no-cache-dir uv \
  && /opt/uv/bin/uv pip install --python .venv/bin/python --no-cache -r requirements.txt \
  && rm -rf /opt/uv /root/.cache
 COPY runner/ ./
-ENV K6_BIN=/usr/local/bin/k6 K6_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium K6_BROWSER_ARGS=no-sandbox MITMDUMP=/app/.venv/bin/mitmdump
+ENV K6_BIN=/usr/local/bin/k6 K6_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium K6_BROWSER_ARGS=no-sandbox,disable-dev-shm-usage MITMDUMP=/app/.venv/bin/mitmdump
 RUN mkdir -p /app/.mitmproxy && chown -R node:node /app
 USER node
 CMD ["node", "runner.mjs"]
