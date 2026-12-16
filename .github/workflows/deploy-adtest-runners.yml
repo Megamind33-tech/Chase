@@ -6,7 +6,7 @@ on:
       regions:
         description: Fly.io regions (space separated)
         required: true
-        default: "iad lhr fra sin"
+        default: "jnb iad lhr fra sin"
       kinds:
         description: Runner types to deploy (space separated: k6 probe)
         required: true
