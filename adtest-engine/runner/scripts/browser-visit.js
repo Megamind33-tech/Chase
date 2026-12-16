@@ -61,7 +61,6 @@ export default async function () {
   const ctx = await browser.newContext({ viewport: vp, isMobile: P.viewport === 'mobile',
     userAgent: `AdTestEngine-k6-browser/1.0 (synthetic)` });
   const page = await ctx.newPage();
-  await page.addInitScript(() => { Object.defineProperty(navigator, 'webdriver', { get: () => undefined }); });
   try {
     visitAttempt.add(1);
     const internalVisitorId = `synthetic-${job.runId}-${__VU}-${__ITER}`;
