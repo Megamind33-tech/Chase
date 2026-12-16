@@ -39,8 +39,8 @@ npm run social:compare
 - `social:proof` checks the live desktop Chromium baseline, profile application, measured properties, unique profile IDs, and persistent-cookie restoration.
 - `social:compare` runs three controlled arms against bundled local fixtures:
   - OFF: standard browser configuration, persistent context.
-  - ON: generated desktop Chromium profile, persistent context. This isolates the profile-application effect.
-  - UNIQUE: generated desktop Chromium profile per visit and fresh isolated contexts. Session continuity is not applicable to this arm because each visit has a separate cookie jar.
+  - ON: engine/OS-matched generated profile on each supported matrix configuration, persistent context. This isolates profile application.
+  - UNIQUE: distinct engine/OS-matched generated profile per visit and fresh isolated contexts. Session continuity is not applicable to this arm because each visit has a separate cookie jar.
 
 Outputs are written to `social/out/proof-capabilities.json` and `social/out/ab-comparison/summary.json`, with per-arm raw results beneath the comparison output directory.
 
