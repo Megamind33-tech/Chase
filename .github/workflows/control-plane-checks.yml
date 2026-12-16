@@ -57,6 +57,8 @@ jobs:
           exit 1
       - name: Financial impact and downloadable receipt acceptance
         run: npm run test:financial
+      - name: Smartlink intelligence acceptance
+        run: node test/smartlink-acceptance.mjs
       - name: Impression reconciliation acceptance
         run: bash test/reconciliation.sh
       - name: Google Ad Manager API contract acceptance
