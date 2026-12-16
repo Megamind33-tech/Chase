@@ -143,7 +143,7 @@ SL['Link Registry'] = async () => { const l = await api('/smartlinks');
     <button class="sm ghost" data-slbulk="delete-disabled">🗑 Delete disabled</button>
     <span class="muted" style="font-size:12px">${l.length} links registered</span></div><br>
   <div class="card">${table(l, [['Provider', 'provider'], ['Campaign', 'campaign'], ['URL', 0, x => `<span class="mono">${esc(x.url)}</span>`], ['Labels', 'labels'], ['Owner', 'owner'], ['Every', 0, x => x.interval_minutes >= 1440 ? 'daily' : x.interval_minutes + ' min'], ['Last', 0, x => slOut(x.last_outcome)], ['Destination', 'last_domain'], ['Avail.', 0, x => x.availability_pct != null ? x.availability_pct + '%' : '—'], ['Alerts', 'open_alerts'],
-    ['', 0, x => `<button class="sm" data-slcheck="${x.id}">Check now</button> <a class="sm" style="text-decoration:none" href="/api/smartlinks/${x.id}/link-report.html" target="_blank">Report</a> <button class="sm ghost" data-sltoggle="${x.id}" data-en="${x.enabled}">${x.enabled ? 'Pause' : 'Resume'}</button>`]])}</div>`; };
+    ['', 0, x => `<button class="sm" data-slcheck="${x.id}">Check now</button> <button class="sm ghost" data-slprobe="${x.id}">Browser probe</button> <a class="sm" style="text-decoration:none" href="/api/smartlinks/${x.id}/link-report.html" target="_blank">Report</a> <button class="sm ghost" data-sltoggle="${x.id}" data-en="${x.enabled}">${x.enabled ? 'Pause' : 'Resume'}</button>`]])}</div>`; };
 SL['Redirect Explorer'] = async () => { const h = await api('/smartlinks/history'); const sel = +(sessionStorage.slcheck || h[0]?.id || 0);
   const hops = sel ? await api(`/smartlinks/checks/${sel}/hops`) : [];
   return `<div class="card"><h3>Check #${sel || '—'} redirect chain</h3>${hops.length ? `<ol class="chain">${hops.map(x => `<li><span class="code c${String(x.status ?? 'x')[0]}">${x.status ?? '×'}</span> <b>${esc(x.domain)}</b> <span class="muted">${x.latency_ms} ms · ${x.kind}</span><div class="mono muted">${esc(x.url)}</div></li>`).join('')}</ol>` : '<p class="muted">Select a check below.</p>'}</div><br>
@@ -162,6 +162,17 @@ SL['Anomaly Detection'] = async () => { const o = await api('/smartlinks/overvie
   return `<div class="card">${table(o.alerts, [['When', 0, x => t16(x.created_at)], ['Severity', 0, x => sev(x.severity)], ['Type', 'type'], ['Link / provider', 0, x => esc(x.url || x.provider || '')], ['What happened', 'message'], ['Recommended action', 'recommendation'],
     ['', 0, x => x.resolved_at ? `<span class="muted">resolved ${t16(x.resolved_at)}</span>` : `${x.type === 'destination_change' ? `<button class="sm" data-slaccept="${x.link_id}">Accept destination</button> ` : ''}<button class="sm ghost" data-resolve="${x.id}">Resolve</button>`]])}</div>`; };
 SL['Provider Integrations'] = () => V['Network integrations']();
+SL['Browser Probe Reports'] = async () => {
+  const probes = await api('/smartlinks/probes');
+  const queued = probes.filter(x => x.status === 'queued').length;
+  const leased = probes.filter(x => x.status === 'leased').length;
+  const done = probes.filter(x => x.status === 'done').length;
+  return `<div class="grid">${kpi('Browser probes', n(probes.length))}${kpi('Queued', n(queued))}${kpi('Running', n(leased))}${kpi('Completed', n(done))}</div>
+    <div class="card"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><h3>Playwright + mitmproxy evidence</h3><button class="sm ghost" data-probesrefresh>Refresh</button></div>
+    <p class="muted">Reports include redirect hops, browser profile measurements, consent signals, performance, cookies and network evidence. HAR files are stored in R2.</p>
+    ${table(probes, [['Requested', 0, x => t16(x.requested_at)], ['Provider', 'provider'], ['Target', 0, x => `<span class="mono">${esc(x.url)}</span>`], ['Region', 'region'], ['Status', 0, x => `<span class="s-${x.status === 'done' ? 's-succeeded' : x.status === 'failed' ? 's-failed' : 's-queued'}">${esc(x.status)}</span>`], ['Outcome', 'outcome'], ['Load', 0, x => x.load_ms != null ? x.load_ms + ' ms' : '—'], ['LCP', 0, x => x.lcp_ms != null ? x.lcp_ms + ' ms' : '—'], ['Blocked', 'blocked_requests'], ['Evidence', 0, x => x.report_key ? `<a href="/api/smartlinks/probes/${x.id}/report" target="_blank">JSON</a> ${x.har_key ? `· <a href="/api/smartlinks/probes/${x.id}/har" target="_blank">HAR</a>` : ''}` : '—']])}
+    </div>`;
+};
 SL['Monitoring History'] = async () => { const h = await api('/smartlinks/history');
   return `<div class="card">${table(h, [['When', 0, x => t16(x.ts)], ['Location', 'location'], ['Provider', 'provider'], ['Outcome', 0, x => slOut(x.outcome)], ['Hops', 'hops'], ['Latency', 0, x => x.total_ms != null ? x.total_ms + ' ms' : '—'], ['Status', 'final_status'], ['Destination', 'final_domain'], ['Category', 'category'], ['Note', 'error']])}</div>`; };
 SL['Smartlink Analyst'] = async () => { const s = await api('/smartlinks/analyst');
@@ -176,7 +187,7 @@ const budgetBars = b => [['Today', b.spentToday, b.daily], ['This month', b.spen
 
 const NAV_GROUPS = [
   ['Testing', ['Overview', 'Test campaigns', 'Autonomous agents', 'Traffic simulator', 'Browser testing', 'Performance analytics', 'Fraud detection lab', 'Execution history']],
-  ['Smartlink Intelligence', ['◆ Smartlink Overview', '◆ Link Registry', '◆ Redirect Explorer', '◆ Destination Intelligence', '◆ Geographic Monitoring', '◆ Performance Analytics', '◆ Anomaly Detection', '◆ Monitoring History', '◆ Smartlink Analyst']],
+  ['Smartlink Intelligence', ['◆ Smartlink Overview', '◆ Link Registry', '◆ Redirect Explorer', '◆ Destination Intelligence', '◆ Geographic Monitoring', '◆ Performance Analytics', '◆ Anomaly Detection', '◆ Browser Probe Reports', '◆ Monitoring History', '◆ Smartlink Analyst']],
   ['Revenue & reporting', ['Network integrations', '◆ Provider Integrations', 'Reconciliation']],
   ['Operations', ['Infrastructure costs', 'Settings']],
 ];
@@ -233,7 +244,9 @@ document.addEventListener('click', async e => {
     if (t.autonomousRefresh) render();
     if (t.sync) alert(JSON.stringify(await api(`/integrations/${t.sync}/sync`, { method: 'POST' })));
     if (t.csv) { const csv = prompt('Paste CSV: date,impressions,clicks,revenue_usd'); if (csv) alert(JSON.stringify(await api(`/integrations/${t.csv}/import-csv`, { method: 'POST', body: csv }))); }
-    if (t.ask) { await showAnswer(t.ask); return; }
+    if (t.slprobe) { const q = await api(`/smartlinks/${t.slprobe}/probe`, { method: 'POST' }); alert(`Browser probe #${q.probe_id} queued`); render(); return; }
+  if (t.probesrefresh) { render(); return; }
+  if (t.ask) { await showAnswer(t.ask); return; }
     if (t.slcheck) { const r = await api(`/smartlinks/${t.slcheck}/check`, { method: 'POST' }); alert(`${r.outcome ?? r.skipped}${r.final_url ? ' → ' + r.final_url : ''}`); }
     if (t.sltoggle) await api(`/smartlinks/${t.sltoggle}`, { method: 'PATCH', body: { enabled: t.en !== '1' } });
     if (t.slhops) sessionStorage.slcheck = t.slhops;
