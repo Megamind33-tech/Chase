@@ -43,18 +43,26 @@ ok('7. Test session distinguishable from genuine traffic (navigator.webdriver = 
 const seenProfiles = new Set();
 const uniqueA = generateUniqueFingerprintProfile(seenProfiles);
 const uniqueB = generateUniqueFingerprintProfile(seenProfiles);
-ok('8. Unique-per-visit profiles are distinct', uniqueA.id !== uniqueB.id && seenProfiles.size === 2, {
+ok('9. Unique-per-visit profiles are distinct', uniqueA.id !== uniqueB.id && seenProfiles.size === 2, {
   first: uniqueA.id, second: uniqueB.id, count: seenProfiles.size,
 });
 
 // 9. Generated profile is applied to a real Chromium context using supported Playwright options.
 // Automation remains explicitly visible; no navigator/canvas/WebGL anti-detection overrides occur.
 const runtimeBrowser = await chromium.launch({ headless: true });
+const baselineContext = await runtimeBrowser.newContext(contextOptions('desktop-chromium-en-US'));
+const baselinePage = await baselineContext.newPage();
+await baselinePage.setContent('<!doctype html><title>baseline profile proof</title>');
+const baseline = await baselinePage.evaluate(CAPABILITY_PROBE);
+ok('8. Injector OFF preserves the standard Playwright profile', baseline.webdriver === true &&
+  baseline.user_agent !== uniqueA.options.userAgent, { baseline_user_agent: baseline.user_agent, generated_user_agent: uniqueA.options.userAgent });
+await baselineContext.close();
+
 const appliedContext = await runtimeBrowser.newContext({ ...contextOptions('desktop-chromium-en-US'), ...uniqueA.options });
 const appliedPage = await appliedContext.newPage();
 await appliedPage.setContent('<!doctype html><title>profile application proof</title>');
 const applied = await appliedPage.evaluate(CAPABILITY_PROBE);
-ok('9. Generated profile applied to real Chromium context', applied.user_agent === uniqueA.options.userAgent &&
+ok('10. Generated profile applied to real Chromium context', applied.user_agent === uniqueA.options.userAgent &&
   applied.viewport.width === uniqueA.options.viewport.width && applied.viewport.height === uniqueA.options.viewport.height &&
   applied.webdriver === true, { expected: uniqueA.summary, measured: applied });
 await appliedContext.close();
@@ -64,7 +72,7 @@ const isolatedA = await runtimeBrowser.newContext();
 const isolatedB = await runtimeBrowser.newContext();
 await isolatedA.addCookies([{ name: 'visit_scope', value: 'A', url: 'http://127.0.0.1' }]);
 const isolatedCookies = await isolatedB.cookies('http://127.0.0.1');
-ok('10. Unique visit contexts do not share cookies', !isolatedCookies.some(c => c.name === 'visit_scope'));
+ok('11. Unique visit contexts do not share cookies', !isolatedCookies.some(c => c.name === 'visit_scope'));
 await isolatedA.close(); await isolatedB.close(); await runtimeBrowser.close();
 
 await pool.teardown();
