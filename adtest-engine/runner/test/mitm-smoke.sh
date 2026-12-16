@@ -5,7 +5,24 @@ TMP="$(mktemp -d)"
 SERVER_PID=""
 MITM_PID=""
 cleanup() {
-  [ -n "$MITM_PID" ] && kill -INT "$MITM_PID" 2>/dev/null || true
+  [ -n "$MITM_PID" ] && cat > "$TMP/browser-smoke.js" <<'JS'
+import { browser } from 'k6/browser';
+import { check } from 'k6';
+export const options = {
+  scenarios: { browser: { executor: 'shared-iterations', vus: 1, iterations: 1,
+    options: { browser: { type: 'chromium' } } } },
+};
+export default async function () {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const response = await page.goto('http://adtest-proxy.test:18080/');
+  check(response, { 'browser fixture returns 200 through mitmproxy': r => !!r && r.status() === 200 });
+  await context.close();
+}
+JS
+K6_BROWSER_ARGS='no-sandbox,proxy-server=127.0.0.1:18081,proxy-bypass-list=<-loopback>,ignore-certificate-errors' \
+  "$K6_BIN" run --quiet "$TMP/browser-smoke.js"
+kill -INT "$MITM_PID" 2>/dev/null || true
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true
   [ -n "$MITM_PID" ] && wait "$MITM_PID" 2>/dev/null || true
   [ -n "$SERVER_PID" ] && wait "$SERVER_PID" 2>/dev/null || true
