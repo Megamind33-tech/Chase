@@ -315,7 +315,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
         !Number.isInteger(duration) || duration < 1 || duration > 300) return json({ error: 'public unverified tests are capped at 10 VUs, 500 visits per run and 300 seconds' }, 400);
     await env.DB.prepare(`INSERT INTO campaigns (id,name,target_url,mode,vus,duration_s,visits_target,daily_visit_cap,interval_minutes,profile,enabled,created_at)
       VALUES (?,?,?,?,?,?,?,?,?,?,1,?)`).bind(id, c.name, u.toString(), c.mode, vus, duration, visits, Math.min(500, +(c.daily_visit_cap ?? 500)),
-      c.interval_minutes ? +c.interval_minutes : null, JSON.stringify(c.profile ?? {}), now()).run();
+      c.interval_minutes != null && c.interval_minutes !== '' ? +c.interval_minutes : 10, JSON.stringify(c.profile ?? {}), now()).run();
     return json({ id }, 201);
   }
 
@@ -507,6 +507,8 @@ export default {
     }
   },
   async scheduled(_c: ScheduledController, env: Env) {
+    // Backfill: any enabled campaign with no interval gets the 10-minute default.
+    await env.DB.prepare(`UPDATE campaigns SET interval_minutes=10 WHERE interval_minutes IS NULL AND enabled=1`).run();
     // 1) schedule due campaigns; 2) expire stale leases; 3) daily revenue sync for enabled API adapters.
     const due = await env.DB.prepare(`SELECT id FROM campaigns WHERE enabled=1 AND interval_minutes IS NOT NULL AND
       (last_scheduled_at IS NULL OR datetime(last_scheduled_at, '+' || interval_minutes || ' minutes') <= datetime('now'))`).all<{ id: string }>();
