@@ -23,7 +23,13 @@ export async function runAutonomous({scope:rawScope,journey,runId,outDir=path.re
     }
     browser=await chromium.launch({headless:process.env.CHASE_HEADLESS!=="0"});
     context=await browser.newContext({acceptDownloads:false}); page=await context.newPage(); page.setDefaultTimeout(15000);
-    page.on("request",req=>{try{assertAllowedUrl(req.url(),scope)}catch{evidence.out_of_scope_request_observed=true}});
+    let blockedRequests=0;
+    await context.route("**/*",async route=>{
+      const requestUrl=route.request().url();
+      if(requestUrl.startsWith("data:") || requestUrl.startsWith("blob:") || requestUrl==="about:blank") return route.continue();
+      try { assertAllowedUrl(requestUrl,scope); await route.continue(); }
+      catch { blockedRequests++; evidence.out_of_scope_request_blocked=true; await route.abort("blockedbyclient"); }
+    });
     for(const [i,s] of journey.steps.entries()) {
       if((Date.now()-started)/1000>scope.limits.max_runtime_seconds) throw new Error("Authorised runtime limit reached");
       const record={index:i+1,action:s.action,started_at:new Date().toISOString()};
@@ -44,6 +50,10 @@ export async function runAutonomous({scope:rawScope,journey,runId,outDir=path.re
           case "screenshot": {const name="step-"+(i+1)+".png";await page.screenshot({path:path.join(outDir,name),fullPage:true});record.screenshot=name;} break;
         }
         record.result="passed"; record.completed_at=new Date().toISOString(); evidence.steps.push(record);
+        if(await page.locator(CAPTCHA).count().catch(()=>0)>0) {
+          evidence.steps.push({index:i+1,action:"verification_check",result:"verification_required",note:"CAPTCHA or verification challenge detected; no bypass attempted."});
+          evidence.status="verification_required"; break;
+        }
       } catch(error) {record.result="failed";record.error=String(error.message).slice(0,500);evidence.steps.push(record);throw error;}
     }
     if(evidence.status==="running") evidence.status=evidence.steps.every(s=>s.result==="passed")?"passed":"failed";
@@ -57,7 +67,7 @@ export async function runAutonomous({scope:rawScope,journey,runId,outDir=path.re
       evidence.email_verification={completed:true,http_status:response?.status()??null,same_scope_link:true};
     }
     await page.screenshot({path:path.join(outDir,"final.png"),fullPage:true}).catch(()=>{});
-    evidence.final_url=page.url();
+    evidence.final_url=page.url(); evidence.blocked_out_of_scope_requests=blockedRequests;
   } catch(error) {evidence.status="failed";evidence.error=String(error.message).slice(0,1000);}
   finally {
     await context?.close().catch(()=>{});await browser?.close().catch(()=>{});
