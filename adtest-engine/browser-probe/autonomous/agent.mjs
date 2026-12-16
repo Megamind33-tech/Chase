@@ -32,6 +32,7 @@ export async function runAutonomous({scope:rawScope,journey,runId,outDir=path.re
     });
     for(const [i,s] of journey.steps.entries()) {
       if((Date.now()-started)/1000>scope.limits.max_runtime_seconds) throw new Error("Authorised runtime limit reached");
+      if(Date.parse(scope.expires_at)<=Date.now()) { evidence.status="stopped"; evidence.stop_reason="authorisation scope expired"; break; }
       const stop = await shouldStop();
       if(stop === true || stop?.stop) { evidence.status="stopped"; evidence.stop_reason=stop?.reason ?? "stop requested"; break; }
       const record={index:i+1,action:s.action,started_at:new Date().toISOString()};
