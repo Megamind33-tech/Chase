@@ -317,7 +317,13 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (p === '/api/settings' && M === 'GET') return json(await settings(env));
   if (p === '/api/settings' && M === 'PUT') {
-    const b = await req.json<Record<string, string>>(); const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes', 'daily_visit_global_cap', 'ramp_up_hours', 'max_concurrent_runs', 'worker_concurrency', 'fingerprint_injector_enabled', 'unique_fingerprint_per_visit'];
+    const b = await req.json<Record<string, string>>();
+    const current = await settings(env);
+    const injectorEnabled = String(b.fingerprint_injector_enabled ?? current.fingerprint_injector_enabled);
+    const uniqueEnabled = String(b.unique_fingerprint_per_visit ?? current.unique_fingerprint_per_visit);
+    if (uniqueEnabled === '1' && injectorEnabled !== '1')
+      return json({ error: 'Unique fingerprint per visit requires Fingerprint Injector to be ON.' }, 400);
+    const allowed = ['daily_budget_usd', 'monthly_budget_usd', 'max_vus', 'max_visits_per_run', 'max_checks_per_tick', 'check_retention_days', 'default_check_interval_minutes', 'probe_interval_minutes', 'daily_visit_global_cap', 'ramp_up_hours', 'max_concurrent_runs', 'worker_concurrency', 'fingerprint_injector_enabled', 'unique_fingerprint_per_visit'];
     await env.DB.batch(Object.entries(b).filter(([k]) => allowed.includes(k)).map(([k, v]) => env.DB.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').bind(k, String(+v))));
     return json(await settings(env));
   }
