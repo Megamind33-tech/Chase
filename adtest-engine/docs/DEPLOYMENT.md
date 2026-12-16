@@ -78,7 +78,7 @@ Add these repository Actions secrets:
 - `ADTEST_RUNNER_TOKEN`: same value as the Worker `RUNNER_TOKEN` secret.
 
 Then open **Actions → Deploy AdTest runner fleet → Run workflow**. Defaults deploy k6 and browser
-probe runners in `iad lhr fra sin`. Set `k6_mitmproxy=1` only when you want diagnostic HAR capture;
+probe runners in `jnb iad lhr fra sin`. Set `k6_mitmproxy=1` only when you want diagnostic HAR capture;
 leave it at `0` for normal performance runs.
 
 The same deployment can be run locally with `flyctl` authenticated:
@@ -87,7 +87,7 @@ The same deployment can be run locally with `flyctl` authenticated:
 cd adtest-engine
 export CONTROL_PLANE_URL=https://<your-worker-host>
 export RUNNER_TOKEN=<the RUNNER_TOKEN secret>
-REGIONS="iad lhr fra sin" KINDS="k6 probe" K6_MITM=0 ./deploy/deploy-runners.sh
+REGIONS="jnb iad lhr fra sin" KINDS="k6 probe" K6_MITM=0 ./deploy/deploy-runners.sh
 ```
 
 The Fly templates are `deploy/fly-k6-runner.toml` and `deploy/fly-browser-probe.toml`.
