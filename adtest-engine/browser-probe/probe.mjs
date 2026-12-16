@@ -7,7 +7,10 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import net from 'node:net';
+import { FingerprintGenerator } from 'fingerprint-generator';
 import { CAPABILITY_PROBE } from './social/capabilities.mjs';
+
+const fpGen = new FingerprintGenerator({ browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows', 'macos', 'linux'] });
 
 const here = path.dirname(new URL(import.meta.url).pathname);
 const MITMDUMP = process.env.MITMDUMP || path.join(here, '.venv/bin/mitmdump');
@@ -45,26 +48,36 @@ const CMP_PROBE = () => {
 export async function probe(url, { out, profileDir, linkId } = {}) {
   const dir = out ?? fs.mkdtempSync(path.join(os.tmpdir(), 'probe-')); fs.mkdirSync(dir, { recursive: true });
   const mitm = await startMitm(dir);
-  const ua = (await (async () => { const b = await chromium.launch(); const v = await b.newPage().then(p => p.evaluate(() => navigator.userAgent)); await b.close(); return v; })()) + ' ' + LABEL;
-  // Persistent profile = legitimate session state survives between scheduled probes of this link.
   // Each probe gets a unique visitor identity with distinct behavioral traits
-  const { probeIdentity, applyToContext, humanScroll, humanMouse } = await import('./identity.mjs');
+  const { probeIdentity, humanScroll, humanMouse } = await import('./identity.mjs');
   const visitor = probeIdentity(`${linkId || url}:${Date.now()}`);
+  // Generate a realistic browser fingerprint for this session
+  const { fingerprint, headers } = fpGen.getFingerprint();
+  const { navigator: nav, screen: scr } = fingerprint;
   const ctx = await chromium.launchPersistentContext(profileDir ?? path.join(dir, 'profile'), {
-    proxy: { server: `http://127.0.0.1:${mitm.port}` }, userAgent: ua, ignoreHTTPSErrors: true, // mitmproxy validates upstream TLS itself
-    viewport: visitor.viewport,
-    locale: visitor.locale,
+    proxy: { server: `http://127.0.0.1:${mitm.port}` },
+    userAgent: nav.userAgent,
+    ignoreHTTPSErrors: true,
+    viewport: { width: scr.width, height: scr.innerHeight },
+    locale: nav.language,
     timezoneId: visitor.timezone,
     args: ['--proxy-bypass-list=<-loopback>', '--disable-blink-features=AutomationControlled'],
-    extraHTTPHeaders: { 'X-AdTest-Synthetic': 'browser-probe' } });
+    extraHTTPHeaders: { ...headers } });
   await ctx.tracing.start({ screenshots: true, snapshots: true });
   const page = ctx.pages()[0] ?? await ctx.newPage();
   const cookiesBefore = await ctx.cookies();
   const navs = []; page.on('framenavigated', f => { if (f === page.mainFrame()) navs.push({ url: f.url(), t: Date.now() }); });
-  await page.addInitScript(() => {
+  await page.addInitScript((fp) => {
     Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-    window.__adtestLcp = 0; new PerformanceObserver(l => { for (const e of l.getEntries()) window.__adtestLcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
-  });
+    Object.defineProperty(screen, 'width', { get: () => fp.screen.width });
+    Object.defineProperty(screen, 'height', { get: () => fp.screen.height });
+    Object.defineProperty(screen, 'colorDepth', { get: () => fp.screen.colorDepth });
+    Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => fp.navigator.hardwareConcurrency });
+    Object.defineProperty(navigator, 'deviceMemory', { get: () => fp.navigator.deviceMemory });
+    Object.defineProperty(navigator, 'platform', { get: () => fp.navigator.platform });
+    window.__adtestLcp = 0;
+    new PerformanceObserver(l => { for (const e of l.getEntries()) window.__adtestLcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
+  }, fingerprint);
   const t0 = Date.now(); let error = null, mainResp = null;
   try {
     mainResp = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
