@@ -2,11 +2,11 @@
 // Social-origin browser simulation. Playwright persistent contexts (desktop + mobile), two runs per
 // profile so session continuity is measured. Every navigation is recorded; the smartlink chain and
 // UTM parameters are checked on arrival; ad and tracking hosts are answered locally with 204.
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import path from 'node:path';
 import { PROFILES, SITE, CAMPAIGN } from './profiles.mjs';
-import { BROWSER_MATRIX, CAPABILITY_PROBE, contextOptions } from './capabilities.mjs';
+import { BROWSER_MATRIX, CAPABILITY_PROBE, contextOptions, browserEngineFor } from './capabilities.mjs';
 import { generateFingerprintProfile, generateUniqueFingerprintProfile, loadCaseStudySettings } from './fingerprint-runtime.mjs';
 
 const here = path.dirname(new URL(import.meta.url).pathname);
@@ -20,7 +20,9 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
   // A unique visit always receives an applied generated profile; otherwise the injector toggle
   // controls application and the generated profile is reused for repeatability.
   if (experiment.unique_fingerprint_per_visit && !experiment.fingerprint_injector_enabled) throw new Error('Unique fingerprint per visit requires Fingerprint Injector to be ON');
-  const applyGenerated = experiment.fingerprint_injector_enabled;
+  const profileApplicationSupported = configName.startsWith('desktop-chromium');
+  const applyGenerated = experiment.fingerprint_injector_enabled && profileApplicationSupported;
+  const browserType = browserEngineFor(configName) === 'webkit' ? webkit : chromium;
   let generatedProfile = null;
   if (applyGenerated && experiment.unique_fingerprint_per_visit) {
     generatedProfile = generateUniqueFingerprintProfile(seenProfileIds);
@@ -31,10 +33,10 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
   const options = { ...contextOptions(configName), ...(generatedProfile?.options ?? {}) };
   let ctx, browserInstance = null;
   if (experiment.unique_fingerprint_per_visit) {
-    browserInstance = await chromium.launch({ headless: true });
+    browserInstance = await browserType.launch({ headless: true });
     ctx = await browserInstance.newContext(options); // fresh, isolated storage for this visit
   } else {
-    ctx = await chromium.launchPersistentContext(path.join(STORE, `${profile}-${configName}`), { headless: true, ...options });
+    ctx = await browserType.launchPersistentContext(path.join(STORE, `${profile}-${configName}`), { headless: true, ...options });
   }
   const events = []; const ev = (type, data = {}) => events.push({ t: Date.now(), type, ...data });
   const blocked = [];
@@ -65,7 +67,7 @@ async function runJourney(profile, configName, runIndex, experiment, sharedProfi
         locale: String(capabilities.locale ?? '').toLowerCase() === generatedProfile.options.locale.toLowerCase(),
         automationVisible: capabilities.webdriver === true,
       },
-    } : { applied: false, reason: 'Fingerprint Injector is OFF; baseline browser configuration retained.' };
+    } : { applied: false, reason: !experiment.fingerprint_injector_enabled ? 'Fingerprint Injector is OFF; baseline browser configuration retained.' : 'Generated profile application is currently supported only for desktop Chromium; this browser uses its native Playwright device configuration.' };
     for (const s of P.steps) { await page.getByText(s, { exact: true }).first().click(); ev('click', { text: s }); await page.waitForLoadState('load'); }
     const link = page.getByText(P.cta, { exact: true }).first();
     selected = { text: P.cta, href: await link.getAttribute('href') }; ev('selected_link', selected);
