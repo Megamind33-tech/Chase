@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Smartlink discovery with Crawlee (PlaywrightCrawler) on a site the operator is authorised to crawl.
-// Policy: robots.txt respected, same-hostname only, hard page cap, labelled UA, NO fingerprint
-// generation (Crawlee's default is on; disabled here deliberately). Outbound links that match the
-// provider patterns become smartlink candidates; they are not visited by the crawler.
+// Policy: robots.txt respected, same-hostname only, hard page cap, labelled UA, and
+// Crawlee fingerprint generation/injection enabled for operator-authorised discovery sessions.
+// Outbound links matching provider patterns become candidates; they are not visited by the crawler.
 //   node discover.mjs <start-url> --pattern '/sl/' [--max 50] [--register --provider X]
 import { PlaywrightCrawler, Configuration, playwrightBrowserPool, log } from 'crawlee';
 import { chromium } from 'playwright';
@@ -26,8 +26,8 @@ export async function discover(startUrl, { patterns, max = 500, concurrency = 8,
     httpClient: new LabelledHttpClient(LABEL),
     maxRequestsPerCrawl: max, maxConcurrency: concurrency, maxRequestsPerMinute: perMinute, respectRobotsTxtFile: { userAgent: LABEL.split('/')[0] },
     onSkippedRequest: (a) => { if (a?.reason === 'robotsTxt') res.skipped_by_robots.push(a.url ?? a.request?.url); },
-    // Crawlee v4: fingerprints are configured on the pool. Disabled: we label, we do not impersonate.
-    browserPool: playwrightBrowserPool({ useFingerprints: false,
+    // Crawlee v4: enable generated browser profiles for the authorised discovery session.
+    browserPool: playwrightBrowserPool({ useFingerprints: true,
       launchContext: { userAgent: ua, launchOptions: { args: ['--proxy-bypass-list=<-loopback>'] } } }),
     preNavigationHooks: [async ({ page }) => { await page.setExtraHTTPHeaders({ 'X-AdTest-Synthetic': 'discovery' }); }],
     postNavigationHooks: [],
