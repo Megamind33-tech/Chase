@@ -231,7 +231,8 @@ document.addEventListener('click', async e => {
     try { const r = await api('/campaigns/bulk-action', { method: 'POST', body: { action: t.campbulk } }); alert(JSON.stringify(r, null, 2)); render(); } catch (err) { alert(err.message); } return; }
   try { if (t.run) { const r = await api(`/campaigns/${t.run}/run`, { method: 'POST' }); alert(`Run ${r.status}${r.reason ? ': ' + r.reason : ''} (est. ${usd(r.estimate_usd)})`); }
     if (t.stop) await api(`/runs/${t.stop}/stop`, { method: 'POST' });
-    if (t.autonomousStop) await api(`/autonomous/runs/${t.autonomousStop}/stop`, { method: 'POST' });\n    if (t.autonomousRefresh) render();
+    if (t.autonomousStop) await api(`/autonomous/runs/${t.autonomousStop}/stop`, { method: 'POST' });
+    if (t.autonomousRefresh) render();
     if (t.verify) alert((await api(`/targets/${encodeURIComponent(t.verify)}/verify`, { method: 'POST' })).verified ? 'Verified' : 'Verification failed');
     if (t.sync) alert(JSON.stringify(await api(`/integrations/${t.sync}/sync`, { method: 'POST' })));
     if (t.csv) { const csv = prompt('Paste CSV: date,impressions,clicks,revenue_usd'); if (csv) alert(JSON.stringify(await api(`/integrations/${t.csv}/import-csv`, { method: 'POST', body: csv }))); }
