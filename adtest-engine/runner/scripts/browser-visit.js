@@ -21,6 +21,7 @@ export default async function () {
   const vp = VIEWPORTS[P.viewport || 'desktop'];
   const ctx = await browser.newContext({ viewport: vp, isMobile: P.viewport === 'mobile' });
   const page = await ctx.newPage();
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'webdriver', { get: () => undefined }); });
   try {
     const q = `adtest_run=${job.runId}&adtest_k=${job.ingest_key}&adtest_collector=${encodeURIComponent(job.collector)}`;
     const pages = P.pages && P.pages.length ? P.pages : [PATH0]; let ok = 0;

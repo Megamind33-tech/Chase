@@ -55,13 +55,16 @@ export async function probe(url, { out, profileDir, linkId } = {}) {
     viewport: visitor.viewport,
     locale: visitor.locale,
     timezoneId: visitor.timezone,
-    args: ['--proxy-bypass-list=<-loopback>'],   // route loopback test fixtures through mitmproxy too
+    args: ['--proxy-bypass-list=<-loopback>', '--disable-blink-features=AutomationControlled'],
     extraHTTPHeaders: { 'X-AdTest-Synthetic': 'browser-probe' } });
   await ctx.tracing.start({ screenshots: true, snapshots: true });
   const page = ctx.pages()[0] ?? await ctx.newPage();
   const cookiesBefore = await ctx.cookies();
   const navs = []; page.on('framenavigated', f => { if (f === page.mainFrame()) navs.push({ url: f.url(), t: Date.now() }); });
-  await page.addInitScript(() => { window.__adtestLcp = 0; new PerformanceObserver(l => { for (const e of l.getEntries()) window.__adtestLcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true }); });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    window.__adtestLcp = 0; new PerformanceObserver(l => { for (const e of l.getEntries()) window.__adtestLcp = e.startTime; }).observe({ type: 'largest-contentful-paint', buffered: true });
+  });
   const t0 = Date.now(); let error = null, mainResp = null;
   try {
     mainResp = await page.goto(url, { waitUntil: 'load', timeout: 30000 });
