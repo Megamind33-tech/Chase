@@ -9,7 +9,9 @@
     "test": "node test/probe-e2e.mjs",
     "social": "node social/run.mjs",
     "social:proof": "node social/proof.mjs",
-    "social:compare": "node social/compare.mjs"
+    "social:compare": "node social/compare.mjs",
+    "autonomous": "node autonomous/cli.mjs",
+    "autonomous:test": "node autonomous/test/run.mjs"
   },
   "keywords": [],
   "author": "",
