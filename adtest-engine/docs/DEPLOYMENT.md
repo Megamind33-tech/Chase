@@ -14,8 +14,7 @@ npx wrangler d1 create adtest                 # copy database_id into wrangler.t
 npx wrangler r2 bucket create adtest-reports
 npx wrangler queues create adtest-jobs
 for s in ADMIN_PASSWORD SESSION_SECRET RUNNER_TOKEN CREDENTIALS_KEY; do npx wrangler secret put "$s"; done
-npm run db:migrate                            # applies every numbered migration, including 0009 and 0010
-npm run deploy
+npm run deploy                                # applies all numbered D1 migrations, then deploys the Worker
 ```
 
 Optional Siemens Link Checker connection:
