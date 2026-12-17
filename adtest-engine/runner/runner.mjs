@@ -148,9 +148,10 @@ async function main() {
     try { ({ job } = await cp('/api/runner/lease', { runnerId: ID, region: REGION })); } catch (e) { log('lease error', e.message); }
     if (job) {
       log(`job ${job.runId} ${job.mode} ${job.visits_target} visits @ ${job.vus} VUs → ${job.target_url}`);
+      const FORCE_PROXY = process.env.FORCE_PROXY || null;
       let result; let usedProxy = null;
       for (let attempt = 0; attempt <= PROXY_MAX_RETRIES; attempt++) {
-        usedProxy = pickProxy();
+        usedProxy = FORCE_PROXY || pickProxy();
         try {
           result = await runJob(job, usedProxy);
         } catch (e) {
